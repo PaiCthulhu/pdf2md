@@ -1,0 +1,324 @@
+# TODO — qualidade da conversão PDF → Markdown
+
+Diagnóstico registrado em 23/10/2026. O item 3 foi resolvido em 28/10/2026 (ver o status dele); os demais estão pendentes, e as soluções abaixo são sugestões, não mudanças já implementadas nem garantias de recuperação automática.
+
+Objetivo: melhorar o conversor para gerar uma base confiável para um vault dos livros de Pathfinder 1e do Will, evitando repetir trabalho manual em cada livro. A coleção tem 765 PDFs, incluindo fichas, mapas e materiais de terceiros; nem todos precisam do mesmo tratamento.
+
+## Base de evidências e convenções
+
+- `<entrada>` e `<saída>` são as pastas de `PDF2MD_ENTRADA` e `PDF2MD_SAIDA` no `.env`. Ficam fora do repositório.
+- Markdown analisado, `<saída>/Core Rulebook_completo.md`: 36.016 linhas na versão examinada.
+- Relatório de qualidade, `<saída>/Core Rulebook_qualidade.csv`: 578 páginas; 561 classificadas como nativas e 17 como escaneadas. Essa classificação é por página: uma página nativa também pode receber OCR em regiões específicas.
+- PDF de origem: `<entrada>/Core Rulebook.pdf`.
+- JSONs e Markdown intermediários: `<saída>/Core_Rulebook_docling/unidades/`.
+- [Conversor](converter_gpu3.py), [atalho de execução](pdf2md.cmd) e [orientações do projeto](CLAUDE.md).
+- As páginas citadas são as páginas físicas do PDF, contadas a partir de 1, não necessariamente o número impresso no livro. Nos JSONs de trechos, `page_no` é relativo ao trecho: no arquivo que começa em 410, `page_no: 5` corresponde à página física 414.
+- As linhas do Markdown são referências da versão examinada e podem mudar após uma remontagem. Localizar também pelo texto citado.
+- Houve varredura textual do Markdown, CSV e JSONs e conferência visual de páginas selecionadas. Não houve revisão visual completa das 578 páginas nem auditoria dos demais livros.
+
+Ordem sugerida: perda de texto e figuras necessárias (3 e 4), tabelas (6), rastreabilidade e alertas (8, em paralelo como suporte), depois limpeza recorrente (1, 2, 5 e 7).
+
+## 1. Espaços indevidos dentro de palavras e letras capitulares
+
+- [ ] Investigar e corrigir a separação indevida de palavras sem juntar espaços legítimos.
+
+### O que rolou
+
+Letras capitulares ficaram separadas do restante da palavra: `T he`, `W ith`, `S kills`, `P restige`. Também aparecem palavras partidas como `half lings`, `ref lexes`, `f laring` e `Pathf inder`, prejudicando leitura, busca e futuros links.
+
+### Por que rolou — evidências
+
+- No Markdown, a linha 154 começa com `T he dragon`; a 160, com `T he Pathfinder`; a 464 contém `ref lexes`. Esses exemplos são texto de parágrafo, não títulos Markdown.
+- Em `00008-00018_nativa.json`, `T he dragon`, `ref lexes` e `half lings` já estão no campo `text`. Logo, nesses casos, a montagem final apenas reproduz o defeito anterior.
+- Na extração direta com pypdfium2, a página 8 contém `The dragon` e a 17 contém `reflexes`, sem os espaços. A imagem da página 8 confirma a letra capitular ornamentada. Isso localiza esses defeitos no caminho de extração/agrupamento do Docling, mas ainda não identifica o componente interno exato que inseriu o espaço.
+- Já `half lings` aparece também na extração direta da página 11. Há, portanto, mais de uma origem: não basta atribuir tudo ao OCR ou a uma única etapa.
+
+### Sugestões de como resolver
+
+- Separar o tratamento de capitulares no início de parágrafos do tratamento de palavras partidas no meio do texto.
+- Comparar texto nativo, geometria dos caracteres e texto do Docling nos exemplos conhecidos; avaliar um ajuste na extração antes de adotar correções textuais.
+- Para pós-processamento, exigir evidência suficiente: posição de capitular, alternativa íntegra no texto nativo ou vocabulário controlado com contexto. Registrar alterações e sinalizar ambiguidades.
+- Aplicar a normalização antes de montar destinos de links, para que o texto visível e o destino usem a mesma versão.
+
+### Sugestões do que não fazer
+
+- Não juntar toda letra isolada à palavra seguinte: `A creature`, `I can`, iniciais e variáveis são válidos.
+- Não remover indiscriminadamente espaços depois de `f`; palavras legítimas e expressões com `of` seriam afetadas.
+- Não forçar OCR no livro inteiro sem comparação de qualidade, custo e preservação de números e símbolos.
+
+### Sugestões de como testar se resolveu
+
+- Criar regressões com as páginas 8, 11 e 17, verificando `The dragon`, `halflings` e `reflexes` nos contextos corretos.
+- Incluir controles que devem permanecer iguais: `A creature`, `I can`, iniciais de nomes, `of light` e notação de regras.
+- Conferir que uma segunda passagem não altera novamente o texto e que títulos normalizados continuam recebendo links válidos.
+- Comparar amostras de outros livros antes de generalizar a regra para a coleção.
+
+## 2. Logos, cabeçalhos e números de página tratados como conteúdo
+
+- [ ] Reconhecer e filtrar elementos de margem sem apagar títulos e regras legítimos.
+
+### O que rolou
+
+O logo do Pathfinder foi lido como texto e virou título. Também sobraram cabeçalhos e números soltos na hierarquia do Markdown.
+
+### Por que rolou — evidências
+
+- Há 45 ocorrências contendo `ATHrinDER`. Exemplos: `#### {JATHrinDER` na linha 3640 e `## {JATHrinDER` na linha 4556.
+- Outros exemplos: `## Getting Started 1` na linha 178 e `#### 11` na linha 24345.
+- Em `00086-00110_nativa.json`, o logo da página física 93 está como `label: section_header`, no corpo do documento. Seu `bbox` ocupa aproximadamente x=23–132 e y=742–767, junto à margem superior; a imagem da página confirma que é o logo.
+- `aplicar_niveis()` ajusta o nível dos títulos recebidos. Não há nessa função uma etapa que rejeite um título por ser um logo ou cabeçalho repetido. Ajustar o nível preserva a classificação incorreta de origem.
+
+### Sugestões de como resolver
+
+- Combinar posição na página, repetição entre páginas e padrão visual/textual, considerando margens alternadas de páginas pares e ímpares.
+- Retirar elementos classificados como decoração antes de calcular a hierarquia e os links.
+- Permitir perfis por família de layout, com critérios conservadores para editoras e livros diferentes.
+- Registrar o que foi removido, com página e motivo, para permitir auditoria e recuperação.
+
+### Sugestões do que não fazer
+
+- Não remover toda ocorrência de `Pathfinder` nem qualquer texto que contenha números.
+- Não apagar títulos apenas porque se repetem: `Class Features`, `Description` e `Construction` são repetições legítimas.
+- Não usar apenas uma faixa fixa de margem para toda a coleção; títulos reais também podem ficar próximos ao topo.
+
+### Sugestões de como testar se resolveu
+
+- Verificar a remoção do logo na página 93 e dos exemplos de cabeçalho/número citados.
+- Testar páginas pares e ímpares, aberturas de capítulos e páginas sem o logo.
+- Incluir controles como `Taking 10 and Taking 20`, títulos de tabelas e referências a Pathfinder no texto corrido.
+- Comparar a hierarquia e os links antes/depois: retirar um falso título não pode deslocar seções legítimas para pais errados.
+
+## 3. Texto legítimo descartado por estar dentro de blocos de figura
+
+- [x] Detectar e recuperar texto de regras englobado por figuras, preservando a ordem de leitura.
+
+### Status (28/10/2026)
+
+Resolvido na montagem, sem reconverter: seção TEXTO DE DENTRO DAS FIGURAS do `converter_gpu3.py`, detalhes em `CLAUDE.md` ("Texto de dentro das figuras"). Os trechos das págs. 414, 416, 417 e 446 voltaram ao parágrafo e à ordem certos. A investigação achou mais um caso do mesmo defeito: títulos presos em figuras (o ícone ao lado do título virou figura). Cinco perícias não existiam no `.md`: Craft (Int), Heal (Wis), Intimidate (Cha), Perform (Cha) e Ride. Elas também voltaram. Regressão: `testes/teste_texto_das_figuras.py`. Ficou de fora o título que o Docling leu como texto comum dentro de figura ("Type" na pág. 417, "Drowning" na 446): ele se confunde com rótulo de arte e exige outro critério (estilo da fonte, por exemplo). O `_completo.md` em `<saída>/` só muda quando o livro for rodado de novo pelo `pdf2md.cmd` (~1 min, só remonta).
+
+### O que rolou
+
+Partes de parágrafos desapareceram do Markdown, embora tenham sido reconhecidas e estejam presentes nos JSONs intermediários.
+
+### Por que rolou — evidências
+
+- Na página física 414, o trecho iniciado por `not built-in but usually run through two rings, one on` e suas linhas seguintes está ausente do Markdown. É continuação do parágrafo sobre fechaduras, perto da linha 24915.
+- Na página física 416, o parágrafo iniciado por `Mushrooms, puff balls, yeasts, mildew, and other` também está ausente, após os parágrafos da seção `Slimes, Molds, and Fungi`, perto da linha 24969.
+- Em `00410-00441_nativa.json`, esses textos têm `parent` igual a `#/pictures/2` e `#/pictures/3`, respectivamente. As páginas relativas são 5 e 7.
+- A conferência visual mostra que as caixas das figuras englobaram também linhas de texto acima das ilustrações. O erro de segmentação é anterior ao Markdown; os caracteres foram reconhecidos, mas ficaram subordinados às figuras.
+- `exportar_markdown()` delega a exportação ao Docling. Na saída examinada, esses filhos das figuras não foram incluídos no texto. `itens_do_trecho()` também não percorre filhos de figuras ao alinhar títulos; isso é um limite adicional da montagem, não a causa inicial da omissão na exportação.
+
+### Sugestões de como resolver
+
+- Auditar textos subordinados a figuras e distinguir prosa de regras, legendas e rótulos internos da ilustração.
+- Recuperar os trechos comprovadamente textuais, utilizando coordenadas, coluna e continuidade com os parágrafos vizinhos.
+- Detectar duplicação antes de reinserir: outro caminho de exportação pode já ter incluído o mesmo trecho.
+- Quando a classificação for ambígua, emitir alerta com página e recorte visual, em vez de descartar silenciosamente.
+
+### Sugestões do que não fazer
+
+- Não concatenar todos os textos de todas as imagens ao fim da página: isso mistura colunas, rótulos e regras.
+- Não tratar presença no JSON como prova de presença no Markdown.
+- Não limitar a verificação à quantidade de páginas processadas; uma página pode constar como concluída e perder um parágrafo.
+
+### Sugestões de como testar se resolveu
+
+- Usar os trechos completos das páginas 414 e 416 como regressão, com conteúdo e ordem conferidos no PDF.
+- Exigir que cada trecho recuperado apareça uma única vez, no ponto correto do parágrafo ou seção.
+- Incluir uma figura com rótulos internos que não devem virar parágrafo de regras.
+- Validar com figuras habilitadas e desabilitadas; o texto de regras deve continuar disponível em ambos os modos.
+
+## 4. Ausência de diagramas e outras figuras necessárias às regras
+
+- [ ] Permitir preservar figuras úteis ao vault e revisar sua seleção sem exportar obrigatoriamente toda a decoração.
+
+### O que rolou
+
+O Markdown não preservou o diagrama de áreas de magia. Em outros livros, mapas e diagramas podem ser igualmente necessários para compreender ou usar o conteúdo.
+
+### Por que rolou — evidências
+
+- Na página física 216, há uma figura de áreas de magia, registrada em `00206-00222_nativa.json` (página relativa 11).
+- Nesse JSON, a figura tem rótulos como `Spell Areas`, `15-Foot Cones` e `30-Foot Lines`. Esses rótulos específicos estão ausentes do Markdown examinado. Rótulos que ocorrem em outro ponto do livro não comprovam que o diagrama foi preservado.
+- O `pdf2md.cmd` desta conversão definia `PDF2MD_FIGURAS=0` (hoje, quem define é o `.env`); o manifesto desta conversão registra `figuras: false`.
+- `salvar_figuras()` retorna sem salvar quando `SALVAR_FIGURAS` está desligado, e `exportar_markdown()` escolhe o modo de placeholder. Na saída examinada, o diagrama não tem imagem utilizável nem referência para um arquivo salvo.
+- A ausência das figuras decorre da configuração de saída. Escolher quais figuras são necessárias é uma decisão adicional, que ainda precisa de critérios e validação.
+
+### Sugestões de como resolver
+
+- Oferecer exportação seletiva ou uma galeria de candidatos para revisão, com página e recorte de cada figura.
+- Salvar anexos com nomes estáveis e referências relativas compatíveis com Obsidian.
+- Disponibilizar referência à página do PDF quando uma figura necessária não puder ser extraída com qualidade suficiente.
+- Considerar perfis para livros de regras, aventuras, mapas e fichas; o valor de cada imagem muda conforme o documento.
+
+### Sugestões do que não fazer
+
+- Não presumir que toda figura é decoração nem que toda figura é necessária.
+- Não usar OCR dos rótulos como substituto da geometria do diagrama.
+- Não mudar globalmente `SALVAR_FIGURAS` ignorando o contrato de configuração por variável/CLI descrito em `CLAUDE.md`.
+- Não ativar figuras no cache atual sem tratar a invalidação: essa opção faz a próxima conversão recomeçar, conforme a configuração existente.
+
+### Sugestões de como testar se resolveu
+
+- Exportar a página 216 para uma pasta isolada e abrir o resultado no Obsidian, confirmando referência, resolução, rótulos e geometria legíveis.
+- Incluir controles com logo, arte de abertura e um mapa ou diagrama de outro livro.
+- Verificar nomes estáveis e ausência de anexos duplicados em execuções repetidas.
+- Mover uma cópia do vault para outro diretório e confirmar que as referências relativas continuam funcionando.
+
+## 5. Campos de regras transformados em títulos e hierarquia inconsistente
+
+- [ ] Distinguir títulos reais de campos de magias e itens antes de atribuir níveis Markdown.
+
+### O que rolou
+
+Alguns campos de blocos de regras viraram subtítulos, enquanto campos equivalentes de outras magias permaneceram como texto corrido. Isso polui o sumário e dificulta uma divisão futura em notas.
+
+### Por que rolou — evidências
+
+- A linha 12313 contém `#### School divination; Level sorcerer/wizard 7`, abaixo de `Arcane Sight, Greater`. Também há falsos títulos iniciados por `Saving Throw`, `Components`, `Target` e `Duration`.
+- Em `00224-00255_nativa.json`, o campo `School divination; Level sorcerer/wizard 7`, na página relativa 22 (física 245), já tem `label: section_header`. O erro de classificação vem antes do ajuste de níveis.
+- `aplicar_niveis()` usa marcador do PDF, estilo ou posição abaixo do último título conhecido para decidir o nível. Não valida se o candidato é um campo de ficha ou magia.
+- Repetição, sozinha, não indica defeito: os títulos `Description` e `Construction` aparecem legitimamente em vários itens diferentes.
+
+### Sugestões de como resolver
+
+- Reconhecer campos pelo conjunto de sinais: início da linha, conteúdo, posição dentro do bloco, estilo e títulos vizinhos.
+- Rebaixar falsos títulos a texto ou campos formatados antes de calcular a hierarquia final e os links.
+- Padronizar a apresentação dos blocos sem alterar valores ou o texto das regras.
+- Manter cabeçalhos repetidos legítimos subordinados à magia, classe ou item correspondente.
+
+### Sugestões do que não fazer
+
+- Não remover qualquer título que comece com `School`, `Range` ou `Cost`: existem seções reais como `School (Subschool)` e `Cost of Living`.
+- Não deduplicar globalmente `Description`, `Construction` ou `Class Features`.
+- Não reconstruir campos ausentes com conhecimento presumido das regras.
+
+### Sugestões de como testar se resolveu
+
+- Conferir `Arcane Sight, Greater` e exemplos de `Saving Throw`, `Components` e `Duration`: devem permanecer no bloco correto, sem virar entradas indevidas no sumário.
+- Incluir controles com títulos reais como `School (Subschool)` e `Cost of Living`.
+- Verificar que duas magias ou dois itens consecutivos mantêm campos e subtítulos próprios, sem vazamento de conteúdo entre eles.
+- Remontar uma cópia do livro e conferir os links do sumário após alterar a hierarquia.
+
+## 6. Tabelas com cabeçalhos e células reconhecidos ou exportados incorretamente
+
+- [ ] Separar defeitos de exportação de defeitos de reconhecimento e sinalizar tabelas que exigem revisão.
+
+### O que rolou
+
+Algumas tabelas têm cabeçalhos misturados, tabulações, texto repetido de células mescladas ou conteúdo atribuído à coluna errada. O problema pode alterar a interpretação de regras e números, não apenas a aparência.
+
+### Por que rolou — evidências
+
+- Há 342 tabelas nos JSONs. Foram encontrados campos com tabulações em cinco delas; esse número não é uma contagem de todas as tabelas defeituosas.
+- A tabela `Ability Modifiers and Bonus Spells` aparece perto da linha 490 e corresponde à página física 18. Seu cabeçalho contém `Ability` e `Bonus` misturados, e a mensagem `Can't cast spells tied to this ability` foi fragmentada/repetida por várias células.
+- Em `00008-00018_nativa.json`, essa tabela tem 25 linhas e 12 colunas. O cabeçalho `Spells per Day (by Spell Level)` começa na coluna de índice 5 com span 7, embora visualmente cubra as dez colunas de níveis de magia. Há erro na estrutura intermediária, não apenas no Markdown.
+- A tabela do bardo, perto da linha 1119 e na página física 36, mistura `Will`, `Save`, `Spells` e `Special` no cabeçalho; a primeira linha inclui resíduos como `1 +1` e `Day -`.
+- `exportar_markdown()` delega a exportação ao Docling. Ainda é necessário separar, por tabela, o que nasceu no reconhecimento/casamento de células do que é limitação da representação de células mescladas em Markdown.
+
+### Sugestões de como resolver
+
+- Inspecionar `table_cells`, coordenadas, offsets, `row_span` e `col_span` antes de alterar a serialização.
+- Quando a estrutura estiver correta, exportar cabeçalhos em múltiplos níveis de maneira legível e consistente; avaliar HTML compatível com o destino ou achatamento conservador dos cabeçalhos.
+- Quando a estrutura estiver errada, emitir alerta e oferecer recorte da tabela ou comparação de uma nova extração. Não prometer reconstrução automática confiável.
+- Usar opções/modelos alternativos somente em amostras, comparando resultados com o PDF; preservar a configuração atual que evita células vazias em páginas escaneadas.
+
+### Sugestões do que não fazer
+
+- Não considerar uma tabela correta só porque as barras Markdown alinham e todas as linhas têm o mesmo número de colunas.
+- Não redistribuir números, preencher lacunas ou corrigir valores com base em regras lembradas de Pathfinder.
+- Não desligar indiscriminadamente `do_cell_matching`: há uma regressão documentada e um teste existente para células vazias em páginas escaneadas.
+- Não generalizar um ajuste específico do Core Rulebook para tabelas de toda a coleção sem controles de outros layouts.
+
+### Sugestões de como testar se resolveu
+
+- Criar referências conferidas visualmente para as tabelas das páginas 18 e 36; comparar cabeçalhos, associação entre valores e colunas, notas e linhas completas.
+- Incluir uma tabela simples já correta e outra escaneada, para detectar regressões.
+- Para mudanças na exportação, usar JSONs salvos sem GPU; para mudanças no reconhecimento, converter apenas as páginas necessárias em saída isolada.
+- Se a estrutura continuar ambígua, o teste deve exigir alerta de revisão, não uma tabela silenciosamente considerada aprovada.
+
+## 7. Caracteres invisíveis e resíduos de extração
+
+- [ ] Normalizar caracteres sem função editorial, preservando sinais e notações de regras.
+
+### O que rolou
+
+O arquivo contém caracteres invisíveis dentro de palavras e caracteres de controle que podem prejudicar busca, comparação, renderização e nomes de destinos.
+
+### Por que rolou — evidências
+
+- O Markdown contém 713 ocorrências de soft hyphen (`U+00AD`) e 32 de backspace (`U+0008`).
+- Há soft hyphens em palavras como `g<U+00AD>reater`, `a<U+00AD>ssuming` e `e<U+00AD>ffects`. A notação entre sinais de menor/maior aqui representa o caractere invisível, não texto literal do livro.
+- A linha 25251 contém `Electricity Arc Trap<U+0008> CR 4`.
+- O fluxo observado exporta o texto do Docling e monta o arquivo final sem uma etapa explícita dedicada a esses resíduos. A origem interna exata de cada caractere ainda não foi isolada; a presença no arquivo e a ausência desse tratamento são verificáveis.
+
+### Sugestões de como resolver
+
+- Definir uma política explícita por caractere: remover soft hyphens sem função visível e tratar controles preservando a separação entre palavras.
+- Fazer a limpeza antes de gerar chaves de comparação, títulos e links, mantendo consistência entre essas etapas.
+- Diferenciar soft hyphen, hífen visível, travessão e sinal de menos; uma política única para todos seria incorreta.
+- Registrar contagens antes/depois e encaminhar caracteres desconhecidos para diagnóstico, sem removê-los silenciosamente.
+
+### Sugestões do que não fazer
+
+- Não converter todo o livro para ASCII nem apagar todo caractere não ASCII.
+- Não aplicar uma normalização ampla sem verificar frações, `×`, graus, sinais e unidades.
+- Não remover hífens legítimos de termos e notações como `half-orc`, `1d6-1`, `DR 10/-` ou distâncias.
+
+### Sugestões de como testar se resolveu
+
+- Verificar que os exemplos citados deixam de conter os caracteres invisíveis e continuam com as palavras e separações corretas.
+- Incluir controles com `×`, `°`, frações, acentos, hífens legítimos, números negativos, dados e notação de redução de dano.
+- Conferir busca por palavras antes quebradas e consistência dos links de títulos afetados.
+- Exigir idempotência e confirmar que a limpeza não alterou números ou sinais das regras.
+
+## 8. Relatório de qualidade insuficiente e pouca rastreabilidade no Markdown
+
+- [ ] Acrescentar alertas de integridade e origem sem confundir confiança do modelo com fidelidade verificada.
+
+### O que rolou
+
+O CSV atribui notas altas a páginas com defeitos reais e não informa qualidade das tabelas. A ausência de referências de página no Markdown também encarece a revisão de um livro grande e a futura divisão em notas.
+
+### Por que rolou — evidências
+
+- O CSV tem 343 páginas com `nota: excellent`, 201 com `good` e 34 com `fair`. Considerando `fair` em `nota` ou `pior`, como faz o relatório do script, são 204 páginas de atenção. São métricas diferentes.
+- A coluna `tabelas` está vazia nas 578 linhas. Isso significa informação indisponível na saída registrada, não aprovação das tabelas.
+- A página 18 recebeu `nota: excellent`, média 0,933 e `texto: 1.0`, apesar da tabela defeituosa descrita no item 6. A página 8 também recebeu `excellent`, embora o parágrafo contenha `T he`.
+- `extrair_qualidade()` copia métricas do resultado do Docling, e `relatorio_qualidade()` organiza essas métricas e observações. Não há comparação sistemática entre conteúdo reconhecido e conteúdo efetivamente exportado.
+- `MARCAR_QUEBRA_DE_PAGINA` está desativado, como confirma o manifesto. O marcador opcional atual é apenas `<!-- page break -->`, sem número de origem. Os JSONs possuem páginas e caixas, mas essas informações não acompanham cada bloco do Markdown final.
+- `alinhar_linhas()` usa correspondência textual e atribui a linhas sem correspondência a última página conhecida. Isso é uma aproximação útil para títulos, mas exige cuidado antes de ser apresentada como origem exata de todo parágrafo.
+
+### Sugestões de como resolver
+
+- Manter as notas originais, indicando métricas indisponíveis explicitamente; acrescentar uma camada separada de alertas verificáveis.
+- Incluir alertas de texto subordinado a figuras e não exportado, tabelas suspeitas, caracteres de controle, falsos títulos e trechos/páginas inesperadamente vazios.
+- Incluir página física, página impressa quando conhecida, item/caixa de origem e referência ao PDF. Preferir obter a origem da estrutura antes de exportar; sinalizar aproximações e ambiguidades.
+- Produzir um mapa auxiliar de origem por bloco ou seção e links úteis ao Obsidian. Manter a rastreabilidade quando o livro for dividido em notas.
+- Definir uma passagem de extração e uma passagem de acabamento/revisão, para que novas remontagens não apaguem correções manuais silenciosamente.
+
+### Sugestões do que não fazer
+
+- Não apresentar `excellent` como garantia de que a página está íntegra ou de que seus números estão corretos.
+- Não transformar campo vazio em zero ou em aprovação automática, nem inventar uma nota de tabela.
+- Não depender apenas do CSV atual para decidir o que revisar.
+- Não usar linhas ou offsets do arquivo como identificadores permanentes após uma nova montagem.
+- Não testar remontagens sobre o único Markdown revisado: `processar_pdf()` escreve novamente o arquivo final.
+
+### Sugestões de como testar se resolveu
+
+- Usar a página 18 para exigir um alerta de tabela mesmo quando a nota original é `excellent`.
+- Usar as páginas 414 e 416 para exigir alertas de conteúdo reconhecido e ausente da exportação; incluir uma página íntegra como controle de falso positivo.
+- Verificar separadamente métrica ausente, métrica numérica válida e falha real, inclusive na leitura/exportação do CSV.
+- Abrir os links de origem para páginas conhecidas e conferir limites de trechos e páginas relativas. Repetir após dividir uma amostra em notas do vault.
+- Reexecutar o acabamento em cópias e confirmar que há um comportamento explícito para correções manuais: preservação, reaplicação ou detecção de conflito, sem sobrescrita silenciosa.
+
+## Orientações para executar os trabalhos depois
+
+- Começar com regressões pequenas dos defeitos observados e controles que não devem mudar. Usar `.venv\Scripts\python.exe`, conforme `CLAUDE.md`.
+- Priorizar testes com JSONs já salvos para alterações de montagem/exportação. `testes/remontar_titulos.py` permite experimentar títulos e links sem GPU, escolhendo um destino separado; ele não refaz a extração nem resolve sozinho todos estes itens.
+- Reconverter páginas apenas quando a hipótese envolver OCR, layout ou reconhecimento de tabelas, sempre em pasta de teste isolada. Não rodar testes na GPU durante uma conversão em andamento.
+- Não editar o conversor enquanto ele estiver convertendo: os processos filhos reiniciados releriam o arquivo e poderiam misturar versões na mesma execução.
+- Tratar compatibilidade/invalidação do cache conforme `CLAUDE.md`. Distinguir remontagem de mudanças no resultado armazenado; não misturar intermediários antigos e novos inadvertidamente.
+- Validar primeiro o conteúdo recuperado e sua associação correta; depois a aparência. A aceitação de tabelas e perdas de texto requer comparação com páginas do PDF, não apenas contagens ou sintaxe Markdown válida.
+- Correções editoriais pontuais, como `CoRE RuLEBOOR` na capa e `Chaper 14` já errado no marcador do PDF, continuam fora destes oito trabalhos de automação geral.

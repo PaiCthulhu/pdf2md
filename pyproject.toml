@@ -1,0 +1,30 @@
+[project]
+name = "pdf2md"
+version = "0.1.0"
+description = "Conversor PDF -> Markdown com Docling na GPU, para PDFs digitais, escaneados ou mistos."
+readme = "LEIA-ME.md"
+requires-python = "==3.12.*"
+dependencies = [
+    "torch==2.11.0",
+    "torchvision==0.26.0",
+    "docling==2.142.0",
+    "easyocr==1.7.2",
+    "pypdfium2==5.14.0",
+    "tqdm==4.70.1",
+]
+
+[tool.uv]
+# Não é pacote: o uv só cuida do .venv. O conversor é o converter_gpu3.py, rodado pelo pdf2md.cmd.
+package = false
+# Roda só em Windows com CUDA; evita resolver para plataformas sem o torch do índice cu128.
+environments = ["sys_platform == 'win32'"]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu128" }]
+torchvision = [{ index = "pytorch-cu128" }]
+
+[[tool.uv.index]]
+# No PyPI, para Windows, o torch só existe para CPU. O cu128 cobre Ada (RTX 40) e Blackwell (RTX 50).
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true

@@ -1,0 +1,31 @@
+# Configuração e instruções só desta máquina (modelo do .env: .env.exemplo)
+.env
+CLAUDE.local.md
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# Dados: os PDFs, as saídas e as fixtures ficam fora do repositório. As saídas também por nome,
+# porque o pdf2md.cmd grava ao lado do PDF quando não recebe -o
+entrada/
+saida/
+fixtures/
+tmp/
+*.pdf
+*_completo.md
+*_pag_*.md
+*_paginas_*.md
+*_qualidade.csv
+*_docling/
+*_imagens/
+pdf2md_crash.log
+
+# Ferramentas locais
+.claude/settings.local.json
+.status.md
+
+# Material operacional de sessão (plano, spec): não versionar
+docs/plans/
+docs/specs/

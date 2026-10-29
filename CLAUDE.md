@@ -1,0 +1,551 @@
+# Pdf2Md: conversor PDF → Markdown (Docling + GPU)
+
+Converte PDFs com texto digital, escaneados ou mistos em Markdown, usando o Docling na GPU.
+O script `converter_gpu3.py` foi escrito pelo João Pagotto. O 1º commit do repositório é a versão
+original dele, e os commits seguintes trazem as correções e as etapas novas feitas com o Will. Os
+dois mantêm o repositório. Uso típico: livros de RPG (PDFs grandes, cheios de arte, em duas
+colunas).
+
+**O repositório é compartilhado: nada que só vale numa máquina entra nos arquivos versionados.**
+Caminho absoluto, letra de drive, host, credencial e a configuração de uma máquina (discos, venv,
+outros apps) ficam em dois arquivos fora do git:
+- `.env`: a configuração do `pdf2md.cmd`. O modelo é o `.env.exemplo`.
+- `CLAUDE.local.md`: o contexto da máquina para o Claude Code, como as pastas de dados, as
+  fixtures, os modelos, o hardware e os comandos prontos. O Claude Code carrega esse arquivo junto
+  com este.
+
+Nos arquivos versionados, use caminho relativo à raiz do repositório ou um marcador:
+`<fixtures>`, `<entrada>`, `<saída>`, `<scratchpad>`.
+
+## Mapa
+
+| Caminho | O que é |
+|---|---|
+| `converter_gpu3.py` | o script, que é todo o código do conversor |
+| `pdf2md.cmd` | lê o `.env` e roda o script com o Python do `.venv\` |
+| `.env.exemplo` | modelo do `.env`: pastas de entrada e saída, modelos, figuras e links |
+| `pyproject.toml`, `uv.lock` | as dependências. O `uv sync` cria o `.venv\` |
+| `LEIA-ME.md` | manual de uso. É ASCII sem acento de propósito |
+| `todo.md` | diagnóstico dos defeitos da conversão e o que falta fazer |
+| `testes\` | gerador de PDF sintético e testes de regressão (ver "Testes") |
+| `.venv\` | venv do uv, com torch, docling e easyocr. Fica fora do git |
+| `<entrada>`, `<saída>` | pastas do duplo clique: `PDF2MD_ENTRADA` e `PDF2MD_SAIDA` no `.env`. Sem elas, valem `entrada\` e `saida\` na raiz, fora do git. **Os arquivos são do dono da máquina: não apague nem mova** |
+| `<fixtures>` | bases do teste de regressão, tiradas do Core Rulebook (`testes\gerar_fixtures_core.py`). Ficam fora do repositório, porque são conteúdo do livro: não distribua. **Não apague**: a referência da amostra custa uma conversão na GPU |
+| `HF_HOME`, `EASYOCR_MODULE_PATH` | onde ficam os modelos, definidos no `.env`. O cache do Hugging Face pode ser compartilhado com outros apps: **nunca limpe** |
+
+## Ambiente
+
+- **Use sempre `.venv\Scripts\python.exe` como Python.** O `python` global não tem torch nem
+  docling. A regra global de usar `python` não vale aqui.
+- **Instalação**: `uv sync` na raiz cria o `.venv\` com as versões do `uv.lock`. O torch e o
+  torchvision vêm do índice cu128 do PyTorch, declarado no `pyproject.toml`. No PyPI, para
+  Windows, só há a versão para CPU. O cu128 serve para Ada (RTX 40) e Blackwell (RTX 50).
+- Versões em uso: Python 3.12.13, torch 2.11.0+cu128, torchvision 0.26.0+cu128, docling 2.142.0,
+  docling-core 2.104.0, easyocr 1.7.2, pypdfium2 5.14.0, huggingface_hub 1.33.0.
+- **Pacotes**: não use pip no `.venv`. Mude o `pyproject.toml` (ou use `uv add`), rode `uv lock`
+  e confira no diff do `uv.lock` que o torch não foi trocado. Depois, rode `uv sync`.
+- **Não troque o torch nem o Python sem combinar com o Will.** O motivo é a configuração da
+  máquina dele.
+- O lote automático depende da VRAM: numa placa de 12 GB, fica em 16 páginas. Duas coisas no
+  script vieram da máquina do João (Ryzen 5700X, RTX 4060 Ti): `NUM_THREADS = 8` e a docstring.
+- Para checar a GPU, rode
+  `.venv\Scripts\python.exe -c "import torch; print(torch.__version__, torch.cuda.is_available())"`.
+  A saída esperada é `2.11.0+cu128 True`.
+
+## Numa máquina nova
+
+1. Rode `uv sync` na raiz para criar o `.venv\`.
+2. Copie o `.env.exemplo` para `.env` e preencha as pastas e os modelos.
+3. Crie um `CLAUDE.local.md` com o que só vale na máquina: onde ficam a entrada, a saída, as
+   fixtures e os modelos, qual é a placa de vídeo e, se quiser, os comandos prontos com esses
+   caminhos (Bash tool, regressão).
+4. As `<fixtures>` não estão no git. Para a regressão, peça a pasta ao Will por um canal
+   privado. Outra saída é gerá-la de novo com `testes\gerar_fixtures_core.py`, a partir de uma
+   conversão do Core Rulebook inteiro (horas), seguida de `teste_regressao.py ... conversao
+   --atualizar`.
+
+## Como rodar
+
+Rode sempre pelo `pdf2md.cmd`. Ele lê o `.env`, uma variável por linha, e liga `PYTHONUTF8=1`.
+Sem essa última, os emojis do script quebram em cp1252 quando a saída é redirecionada. As
+variáveis do `.env`:
+- `HF_HOME` e `EASYOCR_MODULE_PATH`: onde ficam os modelos (~1,2 GB). Sem elas, os modelos vão
+  para o cache padrão do usuário, no disco do sistema.
+- `PDF2MD_FIGURAS=0`: desliga as figuras. O `SALVAR_FIGURAS` do script continua `True`, porque o
+  João usa o script com figuras por padrão. **Não troque a constante: ajuste a variável.**
+- `PDF2MD_LINKS_SUMARIO`: links no sumário do livro. Os valores são 0 (sem links), 1 (Obsidian) e
+  2 (GitHub/VS Code). Pela mesma razão das figuras, a constante `LINKS_NO_SUMARIO` do script
+  continua 0.
+- `PDF2MD_ENTRADA` e `PDF2MD_SAIDA`: as pastas do duplo clique. Só o `pdf2md.cmd` lê as duas.
+  Caminho relativo vale a partir da raiz do repositório.
+- `PDF2MD_PYTHON`: outro Python no lugar do `.venv\`.
+
+Formas de chamar:
+- **Duplo clique**: modo interativo. Lista os PDFs da pasta de entrada, pergunta as páginas e o
+  modo, e grava na pasta de saída.
+- **PowerShell tool**: `& .\pdf2md.cmd <pdf ou pasta> -o <saída>`, a partir da raiz. Opções:
+  - `-p 10-50`: só algumas páginas;
+  - `-m auto|nativo|escaneado`: força o tipo das páginas;
+  - `--recomecar`: descarta o progresso salvo;
+  - `--com-figuras` e `--sem-figuras`: ligam ou desligam as figuras e vencem o
+    `PDF2MD_FIGURAS`. As duas juntas dão erro;
+  - `--leitor-alternativo`: começa direto no leitor pypdfium2.
+- **Bash tool**: chame o `.venv/Scripts/python.exe` direto, com as variáveis do `.env` e mais
+  `PYTHONUTF8=1`. O comando pronto da máquina fica no `CLAUDE.local.md`.
+- **Conversão longa**: use `run_in_background` e mande a saída para um log. A barra do tqdm escreve
+  com `\r`, o que deixa o log com linhas enormes. Para ler, filtre com `grep -a`.
+
+Cada PDF gera estes arquivos. Aqui `<nome>` é o nome do arquivo e `<seguro>` é o mesmo nome sem
+caracteres especiais:
+- `<nome>_completo.md`: o resultado. Com `-p`, o nome vira `_pag_N.md` ou `_paginas_A-B.md`.
+- `<seguro>_imagens\pNNNNN_NN.png`: as figuras, já referenciadas no Markdown. Só aparecem com as
+  figuras ligadas. Desligadas (`PDF2MD_FIGURAS=0` no `.env`), o Markdown traz o marcador
+  `<!-- image -->` no lugar de cada figura.
+- `<nome>_qualidade.csv`: a nota do Docling por página (poor, fair, good ou excellent). A coluna
+  `obs` registra qual nível de alternativa foi usado.
+- `<seguro>_docling\manifesto.json`: a configuração que gerou o progresso salvo.
+- `<seguro>_docling\unidades\00001-00032_nativa.{md,qualidade.json,json}`: um trio de arquivos por
+  trecho.
+  - Se o `.md` existe, o trecho está pronto.
+  - O `.json` traz o DoclingDocument inteiro numa linha só, enorme. Não rode Grep em modo
+    conteúdo nele.
+
+O `pdf2md_crash.log` é criado na pasta atual (no duplo clique, a pasta de entrada). O processo do Docling
+registra ali o início de cada trecho, e o arquivo é apagado no fim se nada caiu. Durante a
+conversão, ele existir é normal. Se continuar lá depois que a conversão terminou, houve queda ou
+a janela foi fechada no meio.
+
+## Antes de mexer, veja se há conversão rodando
+
+Converter um livro leva horas. Antes de editar ou testar qualquer coisa, rode:
+
+    Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object CommandLine -like '*converter_gpu3*' | Select-Object ProcessId, CommandLine
+
+Se aparecer alguma conversão:
+- **Não edite o `converter_gpu3.py`.** O processo do Docling é criado com `spawn` e relê o arquivo
+  do disco toda vez que é reiniciado, depois de uma queda ou de um erro. Com o arquivo editado,
+  o processo filho passaria a rodar o código novo enquanto o pai continua no antigo.
+- **Não rode testes na GPU.** Dois Docling não cabem juntos na VRAM: o segundo pode derrubar a
+  conversão em andamento por falta de memória.
+- Não mexa na pasta de saída do PDF que está sendo convertido.
+
+## Progresso salvo: o que o invalida
+
+A função `configuracao_atual()` grava no manifesto o tamanho e a data do PDF, mais estas
+constantes:
+- `VERSAO_CACHE`;
+- `IDIOMAS_OCR`;
+- `IMAGES_SCALE`;
+- `FORMULAS_EM_LATEX`;
+- `BLOCOS_DE_CODIGO`;
+- `SALVAR_FIGURAS`, que também muda com `PDF2MD_FIGURAS`, `--com-figuras` e `--sem-figuras`;
+- `MARCAR_QUEBRA_DE_PAGINA`;
+- `FRACAO_TEXTO_INVISIVEL`;
+- `MIN_CARACTERES_TEXTO`.
+
+Consequências:
+- Se qualquer item dessa lista mudar, **todo PDF com progresso salvo recomeça do zero** na próxima
+  execução: o script apaga `unidades\` e `_imagens\`. Se houver um livro convertido pela metade na
+  `<saída>`, avise o dono da máquina antes de mudar.
+- Se uma mudança altera a saída e **não** está na lista (opções do Docling em `criar_conversor`,
+  pós-processamento do Markdown), suba o `VERSAO_CACHE`. Sem isso, trechos antigos e novos se
+  misturam no mesmo `.md`.
+- Mudar `PAGINAS_POR_CHECKPOINT` muda o nome dos trechos. O progresso antigo é ignorado, mas não é
+  apagado: fica sobrando em `unidades\`, e tudo é convertido de novo.
+- Lote, threads, tempos limite, `TROCAR_LEITOR_APOS` e `ABORTAR_APOS_FALHAS_SEGUIDAS` não
+  invalidam nada.
+- O texto de dentro das figuras (`RECUPERAR_TEXTO_DAS_FIGURAS` e as constantes da seção TEXTO DE
+  DENTRO DAS FIGURAS), os níveis dos títulos (`NIVEIS_PELOS_MARCADORES` e as constantes da seção
+  NÍVEIS DOS TÍTULOS) e os links no sumário (`LINKS_NO_SUMARIO`, `PDF2MD_LINKS_SUMARIO`) também
+  não: eles só mexem na montagem. Rodar de novo um PDF já convertido só remonta o `.md`.
+  No Core Rulebook, isso leva ~50 s.
+
+## Como o script funciona
+
+Para cada PDF, `processar_pdf()` segue quatro etapas:
+1. **Classifica** cada página com o pypdfium2 (`classificar_pagina`). A página é `ESCANEADA`, e
+   recebe OCR forçado, quando tem menos que `MIN_CARACTERES_TEXTO` caracteres ou quando a fração de
+   texto invisível chega a `FRACAO_TEXTO_INVISIVEL` (é a camada de OCR que o scanner coloca). As
+   demais são `NATIVA` e usam o texto do próprio PDF.
+2. **Agrupa** páginas consecutivas do mesmo tipo em trechos de até `PAGINAS_POR_CHECKPOINT`
+   (`montar_unidades`). Converte primeiro todas as nativas, depois todas as escaneadas.
+3. **Converte** cada trecho pendente (`converter_tipo` → `converter_trecho`). O `.md` do trecho é
+   gravado por último, com `gravar_atomico`, e é ele que marca o trecho como pronto.
+4. **Monta** o Markdown final juntando os `.md` dos trechos na ordem e gera o CSV de qualidade.
+   Antes de gravar, `recuperar_texto_das_figuras` devolve ao `.md` a prosa e os títulos que o
+   Docling deixou dentro de figuras. Depois, `ajustar_titulos` ajusta os níveis dos títulos, se o
+   PDF tem marcadores, e põe os links no sumário do livro, se `LINKS_NO_SUMARIO` estiver ligado.
+   Ver "Texto de dentro das figuras", "Níveis dos títulos" e "Links no sumário" abaixo.
+
+**Isolamento.** Todo o código que usa torch ou Docling fica na classe `_Docling`, que só é criada
+dentro do processo filho (`_processo_docling`). O processo pai (`Vigia`) conversa com ele por um
+`Pipe`:
+- na partida, o filho responde `("pronto", info)` ou `("falha_inicio", msg)`;
+- a cada `("converter", job)`, ele devolve `("ok", md, qualidade, lote)` ou `("erro", msg)`.
+
+O pai mata o filho se ele passar de `TEMPO_LIMITE_BASE + TEMPO_LIMITE_POR_PAGINA × páginas`.
+
+> **Regra do spawn:** o processo filho reimporta o módulo e vê o valor *padrão* das constantes. Uma
+> global alterada em `main()` não chega até ele. Toda opção de linha de comando que muda o
+> comportamento do Docling precisa ser passada de forma explícita nos `args` de `Vigia.iniciar`
+> para `_processo_docling`, como já acontece com `SALVAR_FIGURAS`.
+
+**Cadeia de tentativas** (`converter_trecho`). Quando o filho cai, trava ou devolve erro:
+1. O script reinicia o filho e divide o trecho ao meio até isolar a página com problema.
+2. A página isolada passa por níveis cada vez mais simples, até um deles funcionar:
+   1. `NIVEL_NORMAL`;
+   2. `NIVEL_ALTERNATIVO`, com o leitor pypdfium2;
+   3. `NIVEL_SEGURO`, sem tabelas, figuras nem fórmulas, com `images_scale` 1.0;
+   4. `texto_simples()`: o texto cru do PDF ou, se a página for escaneada, um comentário de erro.
+3. Página que chega ao texto simples é gravada com `tentativas = TENTATIVAS_TOTAIS`. Por isso a
+   retomada **não** a refaz. Só `--recomecar` refaz.
+4. Depois de `TROCAR_LEITOR_APOS` páginas problemáticas, o resto do PDF já começa no leitor
+   alternativo. Com `--leitor-alternativo`, o PDF inteiro começa nele.
+5. Se `ABORTAR_APOS_FALHAS_SEGUIDAS` páginas seguidas chegam ao texto simples, o script trata como
+   falha geral: levanta `RuntimeError` e não grava o trecho atual.
+
+Falta de VRAM fica fora dessa cadeia: `_Docling.converter` corta o lote pela metade e tenta de novo
+(`reduzir_lote`).
+
+**Texto de dentro das figuras** (`recuperar_texto_das_figuras`, no processo pai). Quando a caixa
+de uma figura engloba linhas da coluna (a arte invade o texto, ou o ícone ao lado de um título vira
+figura), o Docling guarda essas linhas como filhas da figura, e o export para Markdown não as
+inclui. A etapa usa só o JSON de cada trecho, lido como dicionário, e o `.md` salvo.
+- **O que volta**:
+  - prosa: linhas da mesma coluna, cada uma logo abaixo da outra (`linha_logo_abaixo`), com pelo
+    menos uma linha de `PROSA_MIN_CARACTERES` e `PROSA_MIN_PALAVRAS`. O maior rótulo de arte do
+    Core Rulebook tem 29 caracteres. As linhas são encadeadas pela geometria, não pela ordem dos
+    filhos: o Docling os lista na ordem em que o PDF desenha o texto, e um rótulo da arte pode cair
+    entre duas linhas;
+  - título: filho com label `section_header` ou `title`. Sai como `##`, e o nível vem depois, na
+    etapa dos títulos;
+  - item de lista (`list_item`): abre um parágrafo próprio, com `- ` na frente.
+  - Legenda, número de página e rótulo curto ficam de fora.
+- **Parágrafos do bloco** (`paragrafos_do_bloco`): uma linha que acaba antes da margem direita do
+  bloco (`FOLGA_LINHA_CURTA`) e fecha a frase fecha também o parágrafo. As linhas são juntadas como
+  o Docling junta (`emendar`): o soft hyphen do fim some, e o hífen antes de minúscula também
+  ("dun-" + "geon").
+- **Posição** (`posicao_do_bloco`, pela geometria da página):
+  - o bloco entra logo depois do item mais perto acima dele na mesma coluna. Na mesma coluna quer
+    dizer qualquer sobreposição na horizontal, porque o vão entre colunas impede que duas colunas
+    se toquem;
+  - se esse item ocupa mais de uma coluna (título de capítulo, tabela larga), os itens que vêm
+    depois dele na página e ficam todos à esquerda do bloco são de uma coluna anterior, e o bloco
+    entra depois deles;
+  - se o bloco abre a coluna, entra logo antes do item mais perto abaixo;
+  - se não há vizinho, entra depois do último item da página;
+  - a figura não serve de vizinho, porque ela engloba o bloco;
+  - blocos no mesmo ponto saem por página, pelo ponto de corte e com o que vem "depois de um
+    pedaço" antes do que vem "antes de um pedaço". Assim, o fim da coluna 1 sai antes do começo da
+    coluna 2.
+- **Emenda**: a prosa é emendada na linha de cima quando é continuação. Isso vale quando ela começa
+  em minúscula, ou quando a linha de cima tem `EMENDA_MIN_CARACTERES` ou mais e não fecha a frase
+  (`FIM_DE_FRASE`). O exemplo do Core Rulebook é "Each additional" + "Medium character…". A linha de
+  estatística "Aura faint abjuration; CL 3rd" é curta e não recebe emenda. Também só vale para
+  parágrafo comum: título, tabela, lista e figura nunca recebem emenda.
+- **Corte**: o Docling às vezes emenda num item só o fim de uma coluna e o começo da outra, com um
+  `prov` e um `charspan` para cada pedaço. Se o vizinho do bloco é um pedaço do meio, a linha do
+  `.md` é cortada onde começa o pedaço seguinte (`posicao_no_md`), e o bloco entra no corte. Na
+  pág. 417, isso também separou o "Shrieker:", que o Docling tinha emendado no parágrafo do Green
+  Slime.
+  - O corte só vale depois de um espaço. Quando o Docling tira o hífen ao emendar os pedaços
+    ("pad-" + "locks"), o `charspan` fica 2 caracteres adiantado e cairia no meio da palavra.
+  - Linha com link (`](`) não é cortada.
+  - Se o ponto não é achado, o bloco entra depois do item inteiro, sem emenda, e a montagem
+    avisa com ⚠️.
+- **Repetido**: o título não entra de novo se a chave dele já existe numa linha da mesma página. A
+  prosa é conferida linha a linha contra as chaves das linhas do `.md` da mesma página: sai a linha
+  com chave de `LINHA_REPETIDA_MIN` caracteres que já está lá, e a linha curta, se ela e a vizinha
+  juntas estão. Por isso, rodar a etapa de novo sobre o resultado não muda nada.
+- **Trecho não convertido**: se o `.md` do trecho não existe, a parte é só o aviso de erro, e nada
+  é recuperado nela, mesmo com o JSON lá.
+- **Mesma lista para os títulos**: a etapa guarda em `ctx.itens` os itens de cada trecho como
+  ficaram no `.md`, e `itens_da_unidade` devolve essa lista à etapa dos títulos. Assim o título
+  recuperado chega com caixa, e o estilo da fonte funciona nele. Se a etapa falha, `processar_pdf`
+  zera `ctx.itens`, e os títulos voltam a ler os itens sem o texto das figuras.
+- **Resultado no Core Rulebook**: 4 trechos de prosa voltaram, nas págs. 414, 416, 417 e 446 (3
+  deles emendados). Voltaram também 22 títulos: as perícias Craft, Heal, Intimidate, Perform e
+  Ride, que não existiam no `.md`, e outros 17. Destes 17, 15 tomaram o lugar do marcador que antes
+  era inserido, como "Bard", "Armor" e "Potions". Além disso, um parágrafo emendado entre colunas
+  foi separado, e 3 títulos de diagrama, já presentes no texto, ficaram de fora ("Attacks of
+  Opportunity", "Tactical Movement" e "Flanking").
+- **O que ainda falha**:
+  - título que o Docling marcou como texto comum fica de fora junto com os rótulos, como "Type"
+    (pág. 417) e "Drowning" (pág. 446);
+  - o título recuperado sai com o texto do PDF, não com o nome do marcador: "ARMOR", "PALADIN
+    SPELLS" e "rings", este último em minúsculas na camada de texto;
+  - quando o nome do marcador difere do título impresso, os dois entram. Na pág. 240, o título
+    impresso é "Spells" e o marcador é "Spell Descriptions";
+  - figura dentro de figura e tabela dentro de figura não são percorridas;
+  - continuação que começa no topo da página seguinte não é emendada no parágrafo da página de
+    cima: entra como parágrafo próprio;
+  - em página escaneada, um OCR de mapa ou folheto da arte com linha longa entraria como prosa.
+    No Core Rulebook, nenhum caso.
+
+**Níveis dos títulos** (`ajustar_titulos` e `aplicar_niveis`, no processo pai). O Docling não dá nível: todo
+título sai `##`. O nível vem dos marcadores do PDF, o sumário do painel lateral do leitor.
+- **Por que na montagem**: os trechos são convertidos como PDFs separados, e esses PDFs não levam
+  os marcadores. Por isso o ajuste usa o PDF inteiro e o JSON salvo de cada trecho, sem nada do
+  Docling: só pypdfium2 e o JSON lido como dicionário.
+- **Página de cada linha**: `alinhar_linhas` casa os itens da árvore `body` do JSON com as linhas
+  do `.md`, na ordem. O texto de dentro de figura fica de fora, porque o Docling não o exporta;
+  só entra o que a etapa do texto das figuras recuperou. Linha sem item herda a página da linha
+  de cima.
+- **Casamento** (`casar_marcadores`): nome igual (também sem parênteses: "Heal (Wis)" casa com
+  "Heal"), quase igual (difflib ≥ `SEMELHANCA_MIN`) ou, numa segunda passada, um nome que é o
+  começo do outro (`PREFIXO_MIN`). Sempre a até `DISTANCIA_MAX_PAGINAS` páginas. Nem no "quase
+  igual" nem no "começo do nome" casa o marcador que é o nome do título mais um índice de série
+  (`INDICE_DE_SERIE`: "Spells - A", "Spells-B", "Itens 2", "Itens - 10"). Esse marcador é
+  navegação: casado com o título "Spells", ele empurrava as ~600 magias para `####`.
+- **Título sem marcador**:
+  - pega o nível do seu estilo (tamanho efetivo, fonte, peso, lidos do PDF) quando pelo menos
+    `ESTILO_MIN_TITULOS` títulos casados desse estilo concordam em `ESTILO_MIN_CONCORDANCIA`;
+  - senão, fica um nível abaixo do último título de nível conhecido;
+  - nunca vira `#`.
+- **Marcador sem título no texto** (o nome está na arte), até `INSERIR_ATE_NIVEL`, entra como
+  título:
+  - capítulo: antes do primeiro item da página dele;
+  - seção: a busca fica na página dela, depois do último título casado que vem antes dela no
+    sumário e antes do primeiro que vem depois. O título de tabela não conta como limite de
+    baixo, porque a tabela "flutua" na ordem de leitura (o título de tabela é reconhecido pela
+    linha seguinte, que é tabela). Dentro desse intervalo, o título entra antes da primeira
+    figura que não encoste na borda (as da borda são decoração); senão, antes de um parágrafo
+    que comece com o nome dela; senão, antes do título que vem depois; senão, no começo do
+    intervalo;
+  - sem linha casada a até `DISTANCIA_MAX_PAGINAS` páginas (página só com figura, texto simples,
+    JSON perdido): entra no começo do `.md` do trecho, se a página do marcador for a primeira do
+    trecho; senão, não entra.
+- **Trecho dividido**: quando o Docling cai num trecho, `converter_trecho` divide o trecho ao
+  meio, e cada pedaço grava o seu JSON com o próprio id. Já o `.md` sai com o id do trecho
+  inteiro. `itens_da_unidade` refaz essa mesma divisão para achar os JSONs.
+- **Título quebrado em duas linhas** (`juntar_titulos_quebrados`, logo depois do casamento): dois
+  títulos seguidos, só com linha em branco entre eles, que juntos formam o nome de um marcador
+  perto da página viram um só, casado com ele. Exemplos: `## MOVEMENT, POSITION,` +
+  `## AND DISTANCE`, e `### Disable Device` + `### (Dex; Armor Check Penalty; Trained Only)`. Se
+  o 2º pedaço tinha casado sozinho com outro marcador, esse marcador é solto. Sem um marcador que
+  cubra os dois pedaços, nada é juntado, porque dois títulos seguidos podem ser dois de verdade.
+- **Fechamento de saltos**: no fim, nenhum título fica mais de um nível abaixo do pai. É isso que
+  resolve os marcadores só de navegação, como "Spells - A".
+- **Resultado no Core Rulebook**: 1.532 títulos pelo marcador, 421 pelo estilo, 862 abaixo do
+  anterior, 22 inseridos (17 capítulos, 5 seções) e 5 juntados. Antes da etapa do texto das
+  figuras, eram 1.512 pelo marcador, 419 pelo estilo e 37 inseridos (17 capítulos, 20 seções).
+- **O que ainda falha**:
+  - títulos falsos: cabeçalho de página ("Getting Started 1"), o logo lido como "{JATHrinDER";
+  - a posição do título inserido é estimada: sem figura, parágrafo com o nome ou título
+    vizinho casado, ele pode cair algumas linhas fora (no Core Rulebook, "Table 4–3: Skill
+    Summary" entra depois da tabela).
+- **Sem marcadores**: nada muda, e todo título continua `##`. A fase 2 combinada com o Will é usar
+  a página de sumário impressa mais a calibração pela fonte. Dá para medi-la no Core Rulebook,
+  usando os marcadores como gabarito.
+- **Para iterar sem GPU**: `testes\remontar_titulos.py` roda o ajuste sobre um progresso salvo e
+  grava o resultado onde você mandar.
+
+**Links no sumário** (`links_no_sumario`, no processo pai, depois dos níveis). Funciona com ou sem
+marcadores.
+- **Onde está o sumário**: o primeiro título nas primeiras `SUMARIO_ATE_PAGINA` páginas cujo nome
+  está em `NOMES_DE_SUMARIO` ("Table of Contents", "Contents", "Sumário", "Índice"...). As
+  entradas vão até o próximo título.
+- **Entradas**:
+  - célula de tabela seguida de uma célula com número (o Core Rulebook saiu assim);
+  - ou texto corrido. Com pontinhos guia, cabem várias entradas na mesma linha, porque o Docling
+    junta as linhas do sumário num parágrafo só. Sem pontinhos, é uma entrada por linha,
+    terminada em número.
+- **Título de cada entrada**: o critério de nome é o mesmo dos marcadores: igual, quase igual ou
+  começo do outro. Vale também a entrada abreviada, cujas palavras aparecem em ordem e somam
+  pelo menos metade das do título ("Movement and Distance" em "Movement, Position, and
+  Distance"). Um nome exato e único decide sozinho. Os outros casos usam a página impressa
+  mais o deslocamento entre a numeração impressa e a do PDF, estimado pelos nomes únicos, com
+  tolerância de `DISTANCIA_MAX_PAGINAS`.
+- **Formato**:
+  - modo 1, Obsidian: `[[#Título|texto]]`, com `\|` dentro de tabela. O título vai sem
+    `# | ^ : [ ] %%`. Se um título anterior tem o mesmo texto, o link usa o caminho
+    `Capítulo#Seção#Título`. Se nem o caminho desambigua (PDF sem marcadores, tudo `##`), a
+    entrada fica sem link;
+  - modo 2, GitHub e VS Code: `[texto](#slug)`, com a mesma regra do github-slugger
+    (minúsculas, pontuação removida, cada espaço vira hífen, repetidos com `-1`, `-2`).
+- **Resultado no Core Rulebook**: 121 das 122 entradas. Só "Spell Lists" fica sem link, porque
+  não existe como título: a seção começa direto no texto, e o nome deve estar na arte. Ligar a
+  entrada ao título principal da página indicada (seria "## BARD SPELLS") foi descartado pelo
+  Will: sem título correspondente, fica sem link.
+- **Conferido no Obsidian pelo Will (23/10/2026)**: link simples (`[[#Bard\|Bard]]`), caminho
+  para título repetido (`[[#Chapter 15 - Magic Items#Armor\|Armor]]`) e título com dois-pontos
+  (`[[#Appendix 1 Special abilities\|...]]`), todos dentro da tabela. O modo 2 não foi
+  conferido no GitHub nem no VS Code.
+
+## Correções em relação ao original: não reverter
+
+Estas correções também estão descritas no topo do script e na seção "CORRECOES EM RELACAO AO
+ORIGINAL" do `LEIA-ME.md`. Se mudar algum comportamento, atualize os três lugares.
+
+| Correção | Onde | Por quê |
+|---|---|---|
+| `do_cell_matching = True` sempre | `criar_conversor` | com `False` e OCR forçado, o docling 2.142 devolve a tabela com as células vazias (teste A/B em `testes\teste_cell_matching.py`) |
+| `SALVAR_FIGURAS` passado ao filho | `Vigia.iniciar`, `_processo_docling` | `--sem-figuras` não fazia efeito, por causa da regra do spawn |
+| o filho reinicia a cada `"erro"` | `converter_trecho` | um erro de CUDA deixa a GPU inutilizável até o processo morrer; antes, o resto do PDF virava texto simples |
+| `ABORTAR_APOS_FALHAS_SEGUIDAS = 5` | `converter_trecho` | uma falha geral (sem internet no primeiro download, problema de GPU ou de disco) gravava o PDF inteiro como texto simples, e a retomada nunca refazia |
+| página faltando em `result.pages` vira erro | `_Docling.converter` | com `PARTIAL_SUCCESS`, o Docling descartava páginas e elas sumiam do Markdown sem aviso |
+| `VERSAO_CACHE` passou de 2 para 3 | constantes | invalida o progresso feito com o script antigo |
+| texto de dentro das figuras volta ao `.md` | seção TEXTO DE DENTRO DAS FIGURAS, `itens_do_trecho`, `processar_pdf` [3/3] | o Docling deixa como filha da figura a linha que a caixa da arte engloba, e o Markdown não a exporta; no Core Rulebook sumiam parágrafos (págs. 414-417 e 446) e cinco títulos de perícia |
+| títulos no nível dos marcadores do PDF | seção NÍVEIS DOS TÍTULOS, `processar_pdf` [3/3] | o Docling marca todo título como `##`; no Core Rulebook eram 2.798, todos iguais |
+| links no sumário do livro (`PDF2MD_LINKS_SUMARIO`) | seção LINKS NO SUMÁRIO, `main`, `.env.exemplo` | o Will lê no Obsidian e queria navegar pelo sumário; o modo 2 serve ao GitHub/VS Code. Fica atrás de variável para não mudar a saída do João |
+| `PDF2MD_FIGURAS` e `--com-figuras` | `main`, `ler_argumentos`, `.env.exemplo` | no Core Rulebook saíram 445 PNG, a maioria de arte e de número de página. O Will quer sem figuras, e o João, com: por isso a constante continua `True` e o `.env` do Will desliga |
+
+Para ver tudo o que mudou em relação ao original:
+`git diff $(git rev-list --max-parents=0 HEAD) -- converter_gpu3.py`.
+Se o João tiver uma versão nova feita fora do repositório, ela entra num branch criado a partir
+do 1º commit e é mesclada depois. Assim, as correções não se perdem.
+
+## Problemas conhecidos, deixados sem correção de propósito
+
+- **Tempo limite enorme**: 900 s + 180 s por página. Se uma página trava sem derrubar o processo,
+  um trecho de 32 páginas só é dado como travado depois de ~1h50. Depois disso, cada metade do
+  trecho volta a esperar o tempo limite dela. No total, uma única página travada pode custar
+  cerca de 5 horas.
+- **Código de saída**: quando os PDFs são passados na linha de comando, um PDF com erro é só
+  registrado na lista `com_erro` de `main`, e o processo termina com código 0. Só o modo
+  interativo termina com 1.
+- **Colisão de nomes**: dois PDFs de mesmo nome, vindos de pastas diferentes e gravados com o
+  mesmo `-o`, sobrescrevem um ao outro.
+- **OCR só em inglês** (`IDIOMAS_OCR = ["en"]`). Para PDF escaneado em português, use
+  `["en", "pt"]`; o EasyOCR baixa o modelo latino na primeira vez. Páginas nativas não passam por
+  OCR. Mudar essa constante invalida o progresso salvo.
+- **Camada de texto embaralhada**: se a fonte não tem mapa Unicode, a página é classificada como
+  NATIVA e o texto sai como lixo. Contorno: `-m escaneado`. O modo vale para todas as páginas
+  selecionadas.
+- **`force_full_page_ocr` está obsoleto** no docling 2.142. Ainda é aceito e vira
+  `mode=OcrMode.FULL_PAGE`. Se uma versão nova remover o parâmetro, `criar_conversor` quebra nos
+  dois `EasyOcrOptions`.
+- **Docstring**: o bloco "Uso" cita `pdf_para_markdown.py`, e o hardware descrito é o do João.
+
+## Desempenho (referência)
+
+- A primeira execução numa máquina sem os modelos baixa ~1,2 GB: layout heron 164 MB, TableFormer
+  342 MB, CodeFormula 610 MB, EasyOCR 87 MB.
+- O PDF sintético de 6 páginas leva ~15 s, já contando a carga dos modelos.
+- No Core Rulebook (livro de RPG de 64 MB, out/2026), numa RTX 5070, com `FORMULAS_EM_LATEX = True`
+  e as figuras ligadas, a conversão ficou em ~6 páginas nativas por minuto.
+- Opções que podem acelerar, todas sem medição aqui:
+  - `FORMULAS_EM_LATEX = False`. O CodeFormula é o modelo mais pesado, mas só roda no que o layout
+    marca como fórmula. O ganho depende do livro.
+  - Um `IMAGES_SCALE` menor.
+
+  Meça antes e depois, de preferência com `-p` num trecho curto. As duas opções invalidam o
+  progresso salvo.
+
+## Testes
+
+Não há pytest. Os testes geram um PDF sintético e rodam o script de verdade, na GPU.
+- **A saída dos testes vai para o scratchpad da sessão**, nunca para a pasta de entrada nem para a de saída.
+- Rode cada teste com a pasta atual dentro do scratchpad, para o `pdf2md_crash.log` cair lá.
+- Antes de qualquer teste, confira se há conversão rodando (seção "Antes de mexer").
+
+O gerador é `testes\gerar_pdf_teste.py <destino.pdf> [misto|figura|nativo6|marcadores|sumario|sumario_sem_marcadores]`. Ele usa
+só a CPU e leva segundos. O PDF sai um pouco diferente a cada execução (o pdfium grava um ID
+novo), mas o conteúdo é o mesmo:
+- `misto` (padrão): a página 1 tem texto digital e uma tabela 4×3 com bordas. A página 2 é a
+  página 1 renderizada a 200 DPI como imagem, sem camada de texto, e por isso é classificada
+  como escaneada.
+- `figura`: igual ao `misto`, mais um gráfico de barras (uma imagem) na página 1.
+- `nativo6`: seis cópias da página 1 digital.
+- `marcadores`: 3 páginas com sumário de 3 níveis.
+  - Página 1: abertura do capítulo 1, sem título no texto (o nome só está no marcador).
+  - Página 2: "Ability Scores" em 18 pt e seis atributos em 13 pt, todos com marcador. O
+    marcador de "Constitution" tem um erro de digitação ("Constitutoin").
+  - Página 3: "Chapter 2 - Gear", com título no texto e marcador; "Equipment" com marcador;
+    "Longsword" em 13 pt e "Construction" em 10 pt, os dois sem marcador.
+- `sumario`: 3 páginas.
+  - Página 1: página de sumário em texto corrido, com pontinhos guia. A numeração impressa está
+    uma página atrás da do PDF.
+  - "Strength" existe nas páginas 2 e 3, e a entrada "Missing Section" não tem título.
+  - Marcadores de 2 níveis.
+- `sumario_sem_marcadores`: o mesmo, sem os marcadores.
+
+**Regressão com páginas reais** (`testes\teste_regressao.py`). Serve para saber se uma mudança
+alterou a saída sem converter o livro inteiro, que leva horas. Compara a saída de agora com a
+referência guardada em `<fixtures>`, fora do repositório (o caminho fica no `CLAUDE.local.md`).
+São duas bases, cada uma com o PDF e uma pasta `referencia\` no formato da saída do conversor:
+- `core_completo`: o Core Rulebook inteiro. A referência é a conversão de 23/10/2026, remontada
+  em 28/10/2026.
+- `core_amostra`: 33 páginas difíceis do livro, com os marcadores do livro que caem nelas. O
+  `mapa.json` diz a página original e o motivo de cada página: capitular, palavra partida, tabela
+  ruim, logo, texto dentro de figura, campo de magia, caractere de controle, escaneada de nota
+  baixa, controles que não podem mudar.
+
+Os modos:
+- `montagem`, sem GPU, ~1 min: remonta as duas bases a partir do progresso salvo e compara o
+  `.md`. Rode **sempre** que mexer no script.
+- `conversao`, GPU, ~4 min: converte a amostra do zero e compara o `.md` e o CSV. Rode quando a
+  mudança passa pelo Docling (opções em `criar_conversor`, processo filho, figuras, tabelas) ou
+  muda o `VERSAO_CACHE`. Duas conversões seguidas dão o mesmo `.md`, mas as notas do CSV variam
+  na 3ª casa decimal: por isso o CSV é comparado com `TOLERANCIA_CSV` (0,01). O JSON não é
+  comparado, porque muda a cada conversão (`binary_hash` e caixas de figura e tabela com
+  variação de centésimos de ponto).
+  A referência foi gerada com Python 3.14 e torch 2.14.1+cu130. No Python 3.12 com torch
+  2.11.0+cu128 (29/10/2026), duas conversões deram o mesmo `.md`, que difere da referência só
+  num `<!-- image -->` a menos, no meio da tabela de Perception. O tempo ficou igual (~250 s),
+  menos na primeira conversão depois de instalar o torch, que levou ~300 s.
+- `tudo`: os dois.
+
+Diferença sai como resumo na tela e diff inteiro num arquivo na pasta de trabalho. Se a
+diferença é a esperada, `--atualizar` troca a referência, **só com o OK do Will**. A amostra
+não precisa sair certa, só igual à da rodada anterior: o sumário dela acha poucos links, porque
+quase todos os títulos ficaram de fora.
+
+Na amostra, 27 das 33 páginas saem do Docling idênticas às do livro inteiro. As outras 6 (págs.
+6, 11, 99, 245, 421 e 462 do livro) diferem só porque o Docling junta o parágrafo que continua
+na página seguinte, e na amostra a página seguinte é outra: na pág. 11 ele emendou o parágrafo
+com o texto da pág. 17. Para medir um defeito específico, prefira as páginas idênticas ou o
+`core_completo`.
+
+Para refazer as fixtures, use `testes\gerar_fixtures_core.py <pdf do livro> <pasta de saída da
+conversão do livro> <fixtures>`. O script pula a base que já existe. A referência da amostra sai
+depois, de `teste_regressao.py ... conversao --atualizar`. O pdfium não grava marcadores, então o
+gerador os acrescenta ao PDF numa atualização incremental e confere que são os do livro.
+
+Depois de mexer no script, rode `.venv\Scripts\python.exe -m py_compile converter_gpu3.py`, a
+regressão e o teste que cobre a mudança:
+
+| Teste | Como rodar | Resultado esperado |
+|---|---|---|
+| Fumaça | PDF `figura` com as três variáveis | 1 página nativa e 1 escaneada; as duas tabelas preenchidas (linha North com 1,200 e 1,850); `p00001_01.png` e `p00002_01.png` referenciados; código 0; ~30 s |
+| Sem figuras | o mesmo PDF, com `PDF2MD_FIGURAS=0` (ou com `--sem-figuras`) | só o marcador `<!-- image -->`, nenhuma pasta `_imagens` e `"figuras": false` no manifesto |
+| Linha de comando vence | o mesmo PDF, com `PDF2MD_FIGURAS=0` e `--com-figuras` | figuras como na fumaça |
+| Marcadores | PDF `marcadores` com as três variáveis | linha "9 pelo marcador, 1 pelo estilo da fonte, 1 abaixo do anterior; 1 inserido(s)". No `.md`: `# Chapter 1 - Testing` antes do primeiro parágrafo, `## Ability Scores`, os seis atributos em `###` (Constitution inclusive), `# Chapter 2 - Gear`, `## Equipment`, `### Longsword` e `#### Construction`. A fumaça, sem marcadores, continua toda em `##` e sem a linha 🔖 |
+| Links no sumário | PDFs `sumario` e `sumario_sem_marcadores` pelo `pdf2md.cmd`, com `PDF2MD_LINKS_SUMARIO=1` no `.env` (modo 1); o modo 2 pela remontagem sem GPU, com `PDF2MD_LINKS_SUMARIO=2` | com marcadores, "4 de 5 entradas" nos dois modos: o 2º Strength vira `[[#Gear#Strength\|Strength]]` no modo 1 e `#strength-1` no 2. Sem marcadores, "3 de 5" no modo 1 (o 2º Strength fica sem link) e "4 de 5" no 2. "Missing Section" sempre sem link. Os PDFs `marcadores` e `figura` mostram "Página de sumário não encontrada" |
+| Remontagem sem GPU | `testes\remontar_titulos.py <pasta do script> <pdf> <pasta _docling> <md de saída>`, com `$PY -I -X utf8` | grava o `.md` remontado com o texto das figuras e os níveis, e mostra as mesmas linhas 🖼️, 🔖 e 🔗 da montagem. No Core Rulebook leva ~30 s e, com `PDF2MD_LINKS_SUMARIO=1`, sai idêntico ao `_completo.md` da remontagem pelo `pdf2md.cmd` |
+| Texto das figuras | `testes\teste_texto_das_figuras.py <pasta do script> [<pdf> <pasta _docling>]`, com `$PY -I -X utf8`, sem GPU | "✅ Tudo certo" e código 0. O sintético confere emenda, corte do parágrafo emendado entre colunas, título, escape de `&` e `_`, rótulo, legenda e número de fora, os dois modos de figura, que rodar de novo não muda nada e que trecho sem `.md` fica como está. Os cenários de layout conferem título de largura total, dois blocos no mesmo ponto, filhos fora de ordem, linha de estatística, hífen, `charspan` adiantado e lista. Com o Core Rulebook, confere as págs. 414, 416, 417 e 446, as cinco perícias e as magias em `###`; ~30 s |
+| Regressão | `testes\teste_regressao.py <pasta do script> <fixtures> <pasta de trabalho> [montagem\|conversao\|tudo] [--atualizar]`, com `$PY -I -X utf8`. A conversão precisa de `HF_HOME` e `EASYOCR_MODULE_PATH` no ambiente | "✅ Tudo igual à referência" e código 0. Diferença dá código 1, com o resumo e o caminho do diff |
+| Aborto | PDF `nativo6` com `HF_HOME` apontando para uma pasta vazia, `HF_HUB_OFFLINE=1` e `EASYOCR_MODULE_PATH` vazio | `LocalEntryNotFoundError`, reinício a cada erro, a mensagem "5 páginas seguidas falharam" e nenhum `.md` gravado; ~200 s; termina com código 0 (problema conhecido) |
+| Página descartada | `testes\teste_parcial.py <pasta do script> <pdf nativo6> <pasta de saída>` | controle com "6 de 6"; com `document_timeout` de 0,5 s e de 0,001 s, `RuntimeError -> Docling descartou 6 de 6` |
+| Cell matching | `testes\teste_cell_matching.py <pdf misto>` | `False` devolve células vazias, `True` preenche. Rode de novo ao atualizar o docling: se `False` passar a funcionar, a correção pode sair |
+
+Exemplo do teste de fumaça na Bash tool. `<scratchpad>` é o scratchpad da sessão e `<repo>` é a
+raiz do repositório em caminho absoluto, porque o teste roda com a pasta atual no scratchpad.
+`<HF_HOME>` e `<EASYOCR_MODULE_PATH>` são os valores do `.env`:
+
+    S=<scratchpad>/fumaca; mkdir -p "$S" && cd "$S"
+    PY=<repo>/.venv/Scripts/python.exe
+    $PY -I <repo>/testes/gerar_pdf_teste.py "$S/figura.pdf" figura
+    HF_HOME=<HF_HOME> EASYOCR_MODULE_PATH=<EASYOCR_MODULE_PATH> PYTHONUTF8=1 \
+      $PY <repo>/converter_gpu3.py "$S/figura.pdf" -o "$S" > "$S/execucao.log" 2>&1; echo "exit=$?"
+
+Os outros testes:
+- **Aborto**: crie a pasta `"$S/hf_vazio"` e rode o mesmo comando trocando as variáveis por
+  `HF_HOME="$S/hf_vazio" HF_HUB_OFFLINE=1 EASYOCR_MODULE_PATH="$S/hf_vazio/easyocr"`.
+- **`teste_parcial.py` e `teste_cell_matching.py`**: precisam das mesmas três variáveis do teste
+  de fumaça. Rode com `$PY -I`.
+- **`-I` e acentos**: o `-I` ignora as variáveis `PYTHON*`, inclusive o `PYTHONUTF8`. Script que
+  importa o `converter_gpu3` e imprime emoji precisa de `-X utf8` junto, ou quebra em cp1252.
+
+## Ao editar o script
+
+- Siga o estilo do João:
+  - nomes e comentários em português;
+  - constante nova no bloco CONFIGURAÇÃO, com o comentário na mesma linha, ou acima dela quando
+    precisar de explicação;
+  - mensagens ao usuário com emoji;
+  - `gravar_atomico` para tudo o que vai para a pasta de progresso.
+- O script aceita várias versões do docling, com `try/except ImportError`, `getattr` e `hasattr`.
+  Mantenha esse padrão ao usar uma API nova.
+- O original do João é o 1º commit: não reescreva o histórico.
+- Comportamento novo ou alterado precisa ser registrado na docstring do topo e no `LEIA-ME.md`.
