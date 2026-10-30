@@ -22,7 +22,8 @@ USO
   Se interromper (Ctrl+C), rodar o mesmo comando continua de onde parou.
 
 O QUE TEM AQUI
-  converter_gpu3.py   o script
+  pdf2md.py           o script (a entrada do conversor)
+  conversor\          o codigo do conversor, um modulo por responsabilidade
   pdf2md.cmd          le o .env e roda o script com o Python do .venv\
   .env.exemplo        modelo do .env: pastas de entrada e saida, modelos, figuras, links
   pyproject.toml      dependencias (o uv.lock trava as versoes)
@@ -40,7 +41,7 @@ MODELOS (~1,2 GB, baixados na 1a execucao)
   vao para o cache padrao do usuario, no disco do sistema.
 
 CORRECOES EM RELACAO AO ORIGINAL (o 1o commit do repositorio)
-  Detalhes no topo do converter_gpu3.py. Em resumo:
+  Detalhes no topo do pdf2md.py. Em resumo:
   - tabela de pagina escaneada saia com as celulas vazias -> corrigido
   - --sem-figuras nao fazia efeito -> corrigido
   - erro de GPU no meio estragava o resto do PDF -> o Docling reinicia a cada erro
@@ -68,9 +69,9 @@ CUIDADOS
     codigo 0 (comportamento original do modo em lote). Confira o log/relatorio.
   - OCR so em ingles (IDIOMAS_OCR). PDF escaneado em portugues: use ["en", "pt"].
     Pagina com texto digital nao depende disso.
-  - PDF sem formula matematica? FORMULAS_EM_LATEX = False no script poupa o
-    modelo mais pesado e pode deixar a conversao mais rapida (nao medido). Mudar
-    essa constante faz um PDF ja convertido recomecar do zero.
+  - PDF sem formula matematica? FORMULAS_EM_LATEX = False em conversor\config.py
+    poupa o modelo mais pesado e pode deixar a conversao mais rapida (nao medido).
+    Mudar essa constante faz um PDF ja convertido recomecar do zero.
   - Ligar ou desligar as figuras (--com-figuras, --sem-figuras ou
     PDF2MD_FIGURAS) faz um PDF ja convertido recomecar do zero.
   - PDF sem marcadores continua com todos os titulos em "##". Com marcadores,
@@ -85,4 +86,5 @@ CUIDADOS
     e no VS Code. Entrada do sumario sem titulo correspondente fica sem link:
     o fim da conversao lista quais.
   - Pagina travada (sem cair) so e detectada no tempo limite: 15 min + 3 min por
-    pagina do trecho (ate 32). Ajuste TEMPO_LIMITE_* no script se incomodar.
+    pagina do trecho (ate 32). Ajuste TEMPO_LIMITE_* em conversor\config.py se
+    incomodar.

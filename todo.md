@@ -11,7 +11,7 @@ Objetivo: melhorar o conversor para gerar uma base confiável para um vault dos 
 - Relatório de qualidade, `<saída>/Core Rulebook_qualidade.csv`: 578 páginas; 561 classificadas como nativas e 17 como escaneadas. Essa classificação é por página: uma página nativa também pode receber OCR em regiões específicas.
 - PDF de origem: `<entrada>/Core Rulebook.pdf`.
 - JSONs e Markdown intermediários: `<saída>/Core_Rulebook_docling/unidades/`.
-- [Conversor](converter_gpu3.py), [atalho de execução](pdf2md.cmd) e [orientações do projeto](CLAUDE.md).
+- [Conversor](pdf2md.py) com o [pacote `conversor/`](conversor/), [atalho de execução](pdf2md.cmd) e [orientações do projeto](CLAUDE.md).
 - As páginas citadas são as páginas físicas do PDF, contadas a partir de 1, não necessariamente o número impresso no livro. Nos JSONs de trechos, `page_no` é relativo ao trecho: no arquivo que começa em 410, `page_no: 5` corresponde à página física 414.
 - As linhas do Markdown são referências da versão examinada e podem mudar após uma remontagem. Localizar também pelo texto citado.
 - Houve varredura textual do Markdown, CSV e JSONs e conferência visual de páginas selecionadas. Não houve revisão visual completa das 578 páginas nem auditoria dos demais livros.
@@ -94,7 +94,7 @@ O logo do Pathfinder foi lido como texto e virou título. Também sobraram cabe�
 
 ### Status (28/10/2026)
 
-Resolvido na montagem, sem reconverter: seção TEXTO DE DENTRO DAS FIGURAS do `converter_gpu3.py`, detalhes em `CLAUDE.md` ("Texto de dentro das figuras"). Os trechos das págs. 414, 416, 417 e 446 voltaram ao parágrafo e à ordem certos. A investigação achou mais um caso do mesmo defeito: títulos presos em figuras (o ícone ao lado do título virou figura). Cinco perícias não existiam no `.md`: Craft (Int), Heal (Wis), Intimidate (Cha), Perform (Cha) e Ride. Elas também voltaram. Regressão: `testes/teste_texto_das_figuras.py`. Ficou de fora o título que o Docling leu como texto comum dentro de figura ("Type" na pág. 417, "Drowning" na 446): ele se confunde com rótulo de arte e exige outro critério (estilo da fonte, por exemplo). O `_completo.md` em `<saída>/` só muda quando o livro for rodado de novo pelo `pdf2md.cmd` (~1 min, só remonta).
+Resolvido na montagem, sem reconverter: etapa do texto de dentro das figuras, hoje no `conversor/montagem/figuras.py` (era a seção TEXTO DE DENTRO DAS FIGURAS do script), detalhes em `CLAUDE.md` ("Texto de dentro das figuras"). Os trechos das págs. 414, 416, 417 e 446 voltaram ao parágrafo e à ordem certos. A investigação achou mais um caso do mesmo defeito: títulos presos em figuras (o ícone ao lado do título virou figura). Cinco perícias não existiam no `.md`: Craft (Int), Heal (Wis), Intimidate (Cha), Perform (Cha) e Ride. Elas também voltaram. Regressão: `testes/teste_texto_das_figuras.py`. Ficou de fora o título que o Docling leu como texto comum dentro de figura ("Type" na pág. 417, "Drowning" na 446): ele se confunde com rótulo de arte e exige outro critério (estilo da fonte, por exemplo). O `_completo.md` em `<saída>/` só muda quando o livro for rodado de novo pelo `pdf2md.cmd` (~1 min, só remonta).
 
 ### O que rolou
 

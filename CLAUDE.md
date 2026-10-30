@@ -1,18 +1,20 @@
 # Pdf2Md: conversor PDF → Markdown (Docling + GPU)
 
 Converte PDFs com texto digital, escaneados ou mistos em Markdown, usando o Docling na GPU.
-O script `converter_gpu3.py` foi escrito pelo João Pagotto. O 1º commit do repositório é a versão
-original dele, e os commits seguintes trazem as correções e as etapas novas feitas com o Will. Os
-dois mantêm o repositório. Uso típico: livros de RPG (PDFs grandes, cheios de arte, em duas
-colunas).
+O conversor começou como o script `converter_gpu3.py`, escrito pelo João Pagotto. O 1º commit do
+repositório é a versão original dele, e os commits seguintes trazem as correções e as etapas novas
+feitas com o Will. Os dois mantêm o repositório. Desde 29/10/2026, o script é o `pdf2md.py`, com o
+código no pacote `conversor\`, um módulo por responsabilidade. Uso típico: livros de RPG (PDFs
+grandes, cheios de arte, em duas colunas).
 
 **O repositório é compartilhado: nada que só vale numa máquina entra nos arquivos versionados.**
 Caminho absoluto, letra de drive, host, credencial e a configuração de uma máquina (discos, venv,
 outros apps) ficam em dois arquivos fora do git:
 - `.env`: a configuração do `pdf2md.cmd`. O modelo é o `.env.exemplo`.
-- `CLAUDE.local.md`: o contexto da máquina para o Claude Code, como as pastas de dados, as
-  fixtures, os modelos, o hardware e os comandos prontos. O Claude Code carrega esse arquivo junto
-  com este.
+- `CLAUDE.local.md`, opcional. Este `CLAUDE.md` é o do projeto e vale para quem trabalha nele.
+  O `.local` é seu: guarda o que só vale na sua máquina (pastas de dados, fixtures, modelos,
+  hardware, comandos prontos) ou no seu jeito de trabalhar. O Claude Code carrega o `.local`
+  sozinho, junto com este arquivo, quando ele existe: não precisa de `@` para importar.
 
 Nos arquivos versionados, use caminho relativo à raiz do repositório ou um marcador:
 `<fixtures>`, `<entrada>`, `<saída>`, `<scratchpad>`.
@@ -21,8 +23,9 @@ Nos arquivos versionados, use caminho relativo à raiz do repositório ou um mar
 
 | Caminho | O que é |
 |---|---|
-| `converter_gpu3.py` | o script, que é todo o código do conversor |
-| `pdf2md.cmd` | lê o `.env` e roda o script com o Python do `.venv\` |
+| `pdf2md.py` | o script, que é a entrada do conversor. Só tem a docstring do topo (o que o conversor faz e as correções) e, dentro do `if __name__ == "__main__":`, a chamada de `conversor.entrada.main` |
+| `conversor\` | o pacote com todo o código do conversor, um módulo por responsabilidade (tabela abaixo) |
+| `pdf2md.cmd` | lê o `.env` e roda o `pdf2md.py` com o Python do `.venv\` |
 | `.env.exemplo` | modelo do `.env`: pastas de entrada e saída, modelos, figuras e links |
 | `pyproject.toml`, `uv.lock` | as dependências. O `uv sync` cria o `.venv\` |
 | `LEIA-ME.md` | manual de uso. É ASCII sem acento de propósito |
@@ -32,6 +35,28 @@ Nos arquivos versionados, use caminho relativo à raiz do repositório ou um mar
 | `<entrada>`, `<saída>` | pastas do duplo clique: `PDF2MD_ENTRADA` e `PDF2MD_SAIDA` no `.env`. Sem elas, valem `entrada\` e `saida\` na raiz, fora do git. **Os arquivos são do dono da máquina: não apague nem mova** |
 | `<fixtures>` | bases do teste de regressão, tiradas do Core Rulebook (`testes\gerar_fixtures_core.py`). Ficam fora do repositório, porque são conteúdo do livro: não distribua. **Não apague**: a referência da amostra custa uma conversão na GPU |
 | `HF_HOME`, `EASYOCR_MODULE_PATH` | onde ficam os modelos, definidos no `.env`. O cache do Hugging Face pode ser compartilhado com outros apps: **nunca limpe** |
+
+Os módulos do `conversor\`, com o caminho relativo a ele. Eles seguem as seções do script antigo,
+e os nomes delas ainda aparecem em alguns comentários do código:
+
+| Módulo | O que tem |
+|---|---|
+| `__init__.py` | silencia os avisos do Hugging Face e do transformers, antes de qualquer import, no processo principal e no do Docling |
+| `config.py` | o bloco CONFIGURAÇÃO: as constantes de uso geral e o `log` |
+| `util.py` | utilitários: intervalos de páginas, nomes de arquivo, `gravar_atomico`, o id de cada trecho |
+| `processo_docling.py` | o processo filho: `_Docling` e `_processo_docling`. É o único módulo que usa torch e Docling |
+| `vigia.py` | `Vigia`, que mantém o filho e o reinicia se ele cair ou travar, e `DoclingCaiu` |
+| `paginas.py` | `classificar_pagina`, `montar_unidades` e `texto_simples` |
+| `progresso.py` | o progresso salvo: os arquivos de cada trecho (`arquivos_unidade`) e o manifesto (`configuracao_atual`, `preparar_cache`) |
+| `conversao.py` | `converter_trecho` e `converter_tipo`, com a cadeia de tentativas |
+| `qualidade.py` | `relatorio_qualidade`, que grava o CSV |
+| `processamento.py` | `processar_pdf`, com as quatro etapas de um PDF, e `perguntar_modo` |
+| `entrada.py` | `main`, `ler_argumentos`, `ler_variavel` e a fila de PDFs |
+| `montagem\__init__.py` | só a docstring. A montagem gera o `.md` final a partir dos trechos salvos, sem reconverter nada |
+| `montagem\documento.py` | o que mais de uma etapa da montagem usa: ler o JSON salvo (`itens_do_trecho`, `itens_da_unidade`), alinhar com o `.md` (`alinhar_linhas`), os blocos de dentro das figuras, as chaves de texto e a comparação de nomes |
+| `montagem\figuras.py` | a etapa do texto de dentro das figuras (a antiga seção TEXTO DE DENTRO DAS FIGURAS) |
+| `montagem\titulos.py` | a etapa dos níveis dos títulos (a antiga seção NÍVEIS DOS TÍTULOS). O `ajustar_titulos` também chama a etapa dos links |
+| `montagem\sumario.py` | a etapa dos links no sumário (a antiga seção LINKS NO SUMÁRIO) |
 
 ## Ambiente
 
@@ -47,7 +72,8 @@ Nos arquivos versionados, use caminho relativo à raiz do repositório ou um mar
 - **Não troque o torch nem o Python sem combinar com o Will.** O motivo é a configuração da
   máquina dele.
 - O lote automático depende da VRAM: numa placa de 12 GB, fica em 16 páginas. Duas coisas no
-  script vieram da máquina do João (Ryzen 5700X, RTX 4060 Ti): `NUM_THREADS = 8` e a docstring.
+  script vieram da máquina do João (Ryzen 5700X, RTX 4060 Ti): `NUM_THREADS = 8`, no `config.py`,
+  e a docstring do `pdf2md.py`.
 - Para checar a GPU, rode
   `.venv\Scripts\python.exe -c "import torch; print(torch.__version__, torch.cuda.is_available())"`.
   A saída esperada é `2.11.0+cu128 True`.
@@ -56,8 +82,8 @@ Nos arquivos versionados, use caminho relativo à raiz do repositório ou um mar
 
 1. Rode `uv sync` na raiz para criar o `.venv\`.
 2. Copie o `.env.exemplo` para `.env` e preencha as pastas e os modelos.
-3. Crie um `CLAUDE.local.md` com o que só vale na máquina: onde ficam a entrada, a saída, as
-   fixtures e os modelos, qual é a placa de vídeo e, se quiser, os comandos prontos com esses
+3. Se quiser, crie um `CLAUDE.local.md` com o que só vale na sua máquina: onde ficam a entrada,
+   a saída, as fixtures e os modelos, qual é a placa de vídeo e os comandos prontos com esses
    caminhos (Bash tool, regressão).
 4. As `<fixtures>` não estão no git. Para a regressão, peça a pasta ao Will por um canal
    privado. Outra saída é gerá-la de novo com `testes\gerar_fixtures_core.py`, a partir de uma
@@ -71,10 +97,10 @@ Sem essa última, os emojis do script quebram em cp1252 quando a saída é redir
 variáveis do `.env`:
 - `HF_HOME` e `EASYOCR_MODULE_PATH`: onde ficam os modelos (~1,2 GB). Sem elas, os modelos vão
   para o cache padrão do usuário, no disco do sistema.
-- `PDF2MD_FIGURAS=0`: desliga as figuras. O `SALVAR_FIGURAS` do script continua `True`, porque o
-  João usa o script com figuras por padrão. **Não troque a constante: ajuste a variável.**
+- `PDF2MD_FIGURAS=0`: desliga as figuras. O `SALVAR_FIGURAS` do `config.py` continua `True`,
+  porque o João usa o script com figuras por padrão. **Não troque a constante: ajuste a variável.**
 - `PDF2MD_LINKS_SUMARIO`: links no sumário do livro. Os valores são 0 (sem links), 1 (Obsidian) e
-  2 (GitHub/VS Code). Pela mesma razão das figuras, a constante `LINKS_NO_SUMARIO` do script
+  2 (GitHub/VS Code). Pela mesma razão das figuras, a constante `LINKS_NO_SUMARIO` do `config.py`
   continua 0.
 - `PDF2MD_ENTRADA` e `PDF2MD_SAIDA`: as pastas do duplo clique. Só o `pdf2md.cmd` lê as duas.
   Caminho relativo vale a partir da raiz do repositório.
@@ -91,7 +117,7 @@ Formas de chamar:
     `PDF2MD_FIGURAS`. As duas juntas dão erro;
   - `--leitor-alternativo`: começa direto no leitor pypdfium2.
 - **Bash tool**: chame o `.venv/Scripts/python.exe` direto, com as variáveis do `.env` e mais
-  `PYTHONUTF8=1`. O comando pronto da máquina fica no `CLAUDE.local.md`.
+  `PYTHONUTF8=1`. O comando pronto da máquina, se houver, fica no `CLAUDE.local.md`.
 - **Conversão longa**: use `run_in_background` e mande a saída para um log. A barra do tqdm escreve
   com `\r`, o que deixa o log com linhas enormes. Para ler, filtre com `grep -a`.
 
@@ -119,20 +145,24 @@ a janela foi fechada no meio.
 
 Converter um livro leva horas. Antes de editar ou testar qualquer coisa, rode:
 
-    Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object CommandLine -like '*converter_gpu3*' | Select-Object ProcessId, CommandLine
+    Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object CommandLine -like '*pdf2md.py*' | Select-Object ProcessId, CommandLine
+
+O filtro leva o `.py`. Sem ele, `*pdf2md*` pegaria qualquer Python do `.venv`, que fica dentro da
+pasta do repositório.
 
 Se aparecer alguma conversão:
-- **Não edite o `converter_gpu3.py`.** O processo do Docling é criado com `spawn` e relê o arquivo
-  do disco toda vez que é reiniciado, depois de uma queda ou de um erro. Com o arquivo editado,
-  o processo filho passaria a rodar o código novo enquanto o pai continua no antigo.
+- **Não edite nada na pasta `conversor\`, nem o `pdf2md.py`.** O processo do Docling é criado com
+  `spawn` e relê os arquivos do disco toda vez que é reiniciado, depois de uma queda ou de um erro.
+  Com um arquivo editado, o processo filho passaria a rodar o código novo enquanto o pai continua
+  no antigo.
 - **Não rode testes na GPU.** Dois Docling não cabem juntos na VRAM: o segundo pode derrubar a
   conversão em andamento por falta de memória.
 - Não mexa na pasta de saída do PDF que está sendo convertido.
 
 ## Progresso salvo: o que o invalida
 
-A função `configuracao_atual()` grava no manifesto o tamanho e a data do PDF, mais estas
-constantes:
+A função `configuracao_atual()`, do `progresso.py`, grava no manifesto o tamanho e a data do PDF,
+mais estas constantes, todas do `config.py`:
 - `VERSAO_CACHE`;
 - `IDIOMAS_OCR`;
 - `IMAGES_SCALE`;
@@ -148,55 +178,77 @@ Consequências:
   execução: o script apaga `unidades\` e `_imagens\`. Se houver um livro convertido pela metade na
   `<saída>`, avise o dono da máquina antes de mudar.
 - Se uma mudança altera a saída e **não** está na lista (opções do Docling em `criar_conversor`,
-  pós-processamento do Markdown), suba o `VERSAO_CACHE`. Sem isso, trechos antigos e novos se
-  misturam no mesmo `.md`.
+  no `processo_docling.py`, pós-processamento do Markdown), suba o `VERSAO_CACHE`. Sem isso,
+  trechos antigos e novos se misturam no mesmo `.md`.
 - Mudar `PAGINAS_POR_CHECKPOINT` muda o nome dos trechos. O progresso antigo é ignorado, mas não é
   apagado: fica sobrando em `unidades\`, e tudo é convertido de novo.
 - Lote, threads, tempos limite, `TROCAR_LEITOR_APOS` e `ABORTAR_APOS_FALHAS_SEGUIDAS` não
   invalidam nada.
-- O texto de dentro das figuras (`RECUPERAR_TEXTO_DAS_FIGURAS` e as constantes da seção TEXTO DE
-  DENTRO DAS FIGURAS), os níveis dos títulos (`NIVEIS_PELOS_MARCADORES` e as constantes da seção
-  NÍVEIS DOS TÍTULOS) e os links no sumário (`LINKS_NO_SUMARIO`, `PDF2MD_LINKS_SUMARIO`) também
-  não: eles só mexem na montagem. Rodar de novo um PDF já convertido só remonta o `.md`.
+- O texto de dentro das figuras (`RECUPERAR_TEXTO_DAS_FIGURAS`), os níveis dos títulos
+  (`NIVEIS_PELOS_MARCADORES`), os links no sumário (`LINKS_NO_SUMARIO`, `PDF2MD_LINKS_SUMARIO`) e
+  as constantes das três etapas, que ficam em `conversor\montagem\`, também não: eles só mexem na
+  montagem. Rodar de novo um PDF já convertido só remonta o `.md`.
   No Core Rulebook, isso leva ~50 s.
 
 ## Como o script funciona
 
-Para cada PDF, `processar_pdf()` segue quatro etapas:
-1. **Classifica** cada página com o pypdfium2 (`classificar_pagina`). A página é `ESCANEADA`, e
-   recebe OCR forçado, quando tem menos que `MIN_CARACTERES_TEXTO` caracteres ou quando a fração de
-   texto invisível chega a `FRACAO_TEXTO_INVISIVEL` (é a camada de OCR que o scanner coloca). As
-   demais são `NATIVA` e usam o texto do próprio PDF.
-2. **Agrupa** páginas consecutivas do mesmo tipo em trechos de até `PAGINAS_POR_CHECKPOINT`
-   (`montar_unidades`). Converte primeiro todas as nativas, depois todas as escaneadas.
-3. **Converte** cada trecho pendente (`converter_tipo` → `converter_trecho`). O `.md` do trecho é
-   gravado por último, com `gravar_atomico`, e é ele que marca o trecho como pronto.
-4. **Monta** o Markdown final juntando os `.md` dos trechos na ordem e gera o CSV de qualidade.
-   Antes de gravar, `recuperar_texto_das_figuras` devolve ao `.md` a prosa e os títulos que o
-   Docling deixou dentro de figuras. Depois, `ajustar_titulos` ajusta os níveis dos títulos, se o
-   PDF tem marcadores, e põe os links no sumário do livro, se `LINKS_NO_SUMARIO` estiver ligado.
-   Ver "Texto de dentro das figuras", "Níveis dos títulos" e "Links no sumário" abaixo.
+Os módulos citados aqui ficam em `conversor\`. As constantes em maiúsculas ficam no `config.py`,
+inclusive as que ligam as etapas da montagem (`RECUPERAR_TEXTO_DAS_FIGURAS`,
+`NIVEIS_PELOS_MARCADORES`, `LINKS_NO_SUMARIO`). As que só a montagem usa ficam no módulo da etapa,
+como cada parte abaixo indica.
 
-**Isolamento.** Todo o código que usa torch ou Docling fica na classe `_Docling`, que só é criada
-dentro do processo filho (`_processo_docling`). O processo pai (`Vigia`) conversa com ele por um
-`Pipe`:
+Para cada PDF, `processar_pdf()` (`processamento.py`) segue quatro etapas:
+1. **Classifica** cada página com o pypdfium2 (`classificar_pagina`, no `paginas.py`). A página é
+   `ESCANEADA`, e recebe OCR forçado, quando tem menos que `MIN_CARACTERES_TEXTO` caracteres ou
+   quando a fração de texto invisível chega a `FRACAO_TEXTO_INVISIVEL` (é a camada de OCR que o
+   scanner coloca). As demais são `NATIVA` e usam o texto do próprio PDF.
+2. **Agrupa** páginas consecutivas do mesmo tipo em trechos de até `PAGINAS_POR_CHECKPOINT`
+   (`montar_unidades`, no `paginas.py`). Converte primeiro todas as nativas, depois todas as
+   escaneadas.
+3. **Converte** cada trecho pendente (`converter_tipo` → `converter_trecho`, no `conversao.py`). O
+   `.md` do trecho é gravado por último, com `gravar_atomico` (`util.py`), e é ele que marca o
+   trecho como pronto.
+4. **Monta** o Markdown final juntando os `.md` dos trechos na ordem e gera o CSV de qualidade
+   (`relatorio_qualidade`, no `qualidade.py`). Antes de gravar, `recuperar_texto_das_figuras`
+   (`montagem\figuras.py`) devolve ao `.md` a prosa e os títulos que o Docling deixou dentro de
+   figuras. Depois, `ajustar_titulos` (`montagem\titulos.py`) ajusta os níveis dos títulos, se o
+   PDF tem marcadores, e põe os links no sumário do livro (`montagem\sumario.py`), se
+   `LINKS_NO_SUMARIO` estiver ligado. Ver "Texto de dentro das figuras", "Níveis dos títulos" e
+   "Links no sumário" abaixo.
+
+**Isolamento.** Todo o código que usa torch ou Docling fica no `processo_docling.py`, na classe
+`_Docling`, que só é criada dentro do processo filho (`_processo_docling`). O processo pai
+(`Vigia`, no `vigia.py`) conversa com ele por um `Pipe`:
 - na partida, o filho responde `("pronto", info)` ou `("falha_inicio", msg)`;
 - a cada `("converter", job)`, ele devolve `("ok", md, qualidade, lote)` ou `("erro", msg)`.
 
 O pai mata o filho se ele passar de `TEMPO_LIMITE_BASE + TEMPO_LIMITE_POR_PAGINA × páginas`.
 
-> **Regra do spawn:** o processo filho reimporta o módulo e vê o valor *padrão* das constantes. Uma
-> global alterada em `main()` não chega até ele. Toda opção de linha de comando que muda o
-> comportamento do Docling precisa ser passada de forma explícita nos `args` de `Vigia.iniciar`
-> para `_processo_docling`, como já acontece com `SALVAR_FIGURAS`.
+> **Regra do spawn:** o processo filho reimporta os módulos e vê o valor *padrão* das constantes.
+> Uma constante alterada em `main()` (`entrada.py`) não chega até ele. Toda opção de linha de
+> comando que muda o comportamento do Docling precisa ser passada de forma explícita nos `args` de
+> `Vigia.iniciar` (`vigia.py`) para `_processo_docling` (`processo_docling.py`), como já acontece
+> com `SALVAR_FIGURAS`.
+>
+> - **As duas constantes que mudam em tempo de execução**: `SALVAR_FIGURAS` (pelo `main()` e pelo
+>   filho) e `LINKS_NO_SUMARIO` (pelo `main()` e pelos testes). Leia e troque as duas sempre como
+>   `config.SALVAR_FIGURAS` e `config.LINKS_NO_SUMARIO`, depois de `from . import config` (na
+>   montagem, `from .. import config`). Um `from .config import SALVAR_FIGURAS` guardaria uma
+>   cópia do valor padrão, e a opção deixaria de fazer efeito sem erro. As outras constantes entram
+>   por `from .config import (...)`, com os nomes que cada módulo usa.
+> - **A entrada não importa nada no topo**: o filho roda o `pdf2md.py` de novo, e o import de
+>   `conversor.entrada` fica dentro do `if __name__ == "__main__":`. Assim, o filho carrega só
+>   `conversor`, `config`, `util` e `processo_docling`, sem a montagem.
 
-**Cadeia de tentativas** (`converter_trecho`). Quando o filho cai, trava ou devolve erro:
+**Cadeia de tentativas** (`converter_trecho`, no `conversao.py`). Quando o filho cai, trava ou
+devolve erro:
 1. O script reinicia o filho e divide o trecho ao meio até isolar a página com problema.
 2. A página isolada passa por níveis cada vez mais simples, até um deles funcionar:
    1. `NIVEL_NORMAL`;
    2. `NIVEL_ALTERNATIVO`, com o leitor pypdfium2;
    3. `NIVEL_SEGURO`, sem tabelas, figuras nem fórmulas, com `images_scale` 1.0;
-   4. `texto_simples()`: o texto cru do PDF ou, se a página for escaneada, um comentário de erro.
+   4. `texto_simples()` (`paginas.py`): o texto cru do PDF ou, se a página for escaneada, um
+      comentário de erro.
 3. Página que chega ao texto simples é gravada com `tentativas = TENTATIVAS_TOTAIS`. Por isso a
    retomada **não** a refaz. Só `--recomecar` refaz.
 4. Depois de `TROCAR_LEITOR_APOS` páginas problemáticas, o resto do PDF já começa no leitor
@@ -207,10 +259,13 @@ O pai mata o filho se ele passar de `TEMPO_LIMITE_BASE + TEMPO_LIMITE_POR_PAGINA
 Falta de VRAM fica fora dessa cadeia: `_Docling.converter` corta o lote pela metade e tenta de novo
 (`reduzir_lote`).
 
-**Texto de dentro das figuras** (`recuperar_texto_das_figuras`, no processo pai). Quando a caixa
-de uma figura engloba linhas da coluna (a arte invade o texto, ou o ícone ao lado de um título vira
-figura), o Docling guarda essas linhas como filhas da figura, e o export para Markdown não as
-inclui. A etapa usa só o JSON de cada trecho, lido como dicionário, e o `.md` salvo.
+**Texto de dentro das figuras** (`recuperar_texto_das_figuras`, no `montagem\figuras.py`, no
+processo pai). Quando a caixa de uma figura engloba linhas da coluna (a arte invade o texto, ou o
+ícone ao lado de um título vira figura), o Docling guarda essas linhas como filhas da figura, e o
+export para Markdown não as inclui. A etapa usa só o JSON de cada trecho, lido como dicionário, e
+o `.md` salvo. Os nomes abaixo ficam no `figuras.py`, menos os que a etapa divide com a dos
+títulos, que ficam no `montagem\documento.py`: `linha_logo_abaixo`, `PROSA_MIN_CARACTERES`,
+`PROSA_MIN_PALAVRAS`, `posicao_do_bloco` e `itens_da_unidade`.
 - **O que volta**:
   - prosa: linhas da mesma coluna, cada uma logo abaixo da outra (`linha_logo_abaixo`), com pelo
     menos uma linha de `PROSA_MIN_CARACTERES` e `PROSA_MIN_PALAVRAS`. O maior rótulo de arte do
@@ -282,8 +337,11 @@ inclui. A etapa usa só o JSON de cada trecho, lido como dicionário, e o `.md` 
   - em página escaneada, um OCR de mapa ou folheto da arte com linha longa entraria como prosa.
     No Core Rulebook, nenhum caso.
 
-**Níveis dos títulos** (`ajustar_titulos` e `aplicar_niveis`, no processo pai). O Docling não dá nível: todo
-título sai `##`. O nível vem dos marcadores do PDF, o sumário do painel lateral do leitor.
+**Níveis dos títulos** (`ajustar_titulos` e `aplicar_niveis`, no `montagem\titulos.py`, no
+processo pai). O Docling não dá nível: todo título sai `##`. O nível vem dos marcadores do PDF, o
+sumário do painel lateral do leitor. Os nomes abaixo ficam no `titulos.py`, menos os que outra
+etapa também usa, que ficam no `montagem\documento.py`: `alinhar_linhas`, `itens_da_unidade`,
+`SEMELHANCA_MIN`, `PREFIXO_MIN` e `DISTANCIA_MAX_PAGINAS`.
 - **Por que na montagem**: os trechos são convertidos como PDFs separados, e esses PDFs não levam
   os marcadores. Por isso o ajuste usa o PDF inteiro e o JSON salvo de cada trecho, sem nada do
   Docling: só pypdfium2 e o JSON lido como dicionário.
@@ -340,8 +398,9 @@ título sai `##`. O nível vem dos marcadores do PDF, o sumário do painel later
 - **Para iterar sem GPU**: `testes\remontar_titulos.py` roda o ajuste sobre um progresso salvo e
   grava o resultado onde você mandar.
 
-**Links no sumário** (`links_no_sumario`, no processo pai, depois dos níveis). Funciona com ou sem
-marcadores.
+**Links no sumário** (`links_no_sumario`, no `montagem\sumario.py`, no processo pai, depois dos
+níveis). Funciona com ou sem marcadores. A comparação de nomes e o `DISTANCIA_MAX_PAGINAS` vêm do
+`montagem\documento.py`.
 - **Onde está o sumário**: o primeiro título nas primeiras `SUMARIO_ATE_PAGINA` páginas cujo nome
   está em `NOMES_DE_SUMARIO` ("Table of Contents", "Contents", "Sumário", "Índice"...). As
   entradas vão até o próximo título.
@@ -374,26 +433,29 @@ marcadores.
 
 ## Correções em relação ao original: não reverter
 
-Estas correções também estão descritas no topo do script e na seção "CORRECOES EM RELACAO AO
-ORIGINAL" do `LEIA-ME.md`. Se mudar algum comportamento, atualize os três lugares.
+Estas correções também estão descritas na docstring do topo do `pdf2md.py` e na seção "CORRECOES
+EM RELACAO AO ORIGINAL" do `LEIA-ME.md`. Se mudar algum comportamento, atualize os três lugares.
+Na coluna "Onde", os módulos ficam em `conversor\`.
 
 | Correção | Onde | Por quê |
 |---|---|---|
-| `do_cell_matching = True` sempre | `criar_conversor` | com `False` e OCR forçado, o docling 2.142 devolve a tabela com as células vazias (teste A/B em `testes\teste_cell_matching.py`) |
-| `SALVAR_FIGURAS` passado ao filho | `Vigia.iniciar`, `_processo_docling` | `--sem-figuras` não fazia efeito, por causa da regra do spawn |
-| o filho reinicia a cada `"erro"` | `converter_trecho` | um erro de CUDA deixa a GPU inutilizável até o processo morrer; antes, o resto do PDF virava texto simples |
-| `ABORTAR_APOS_FALHAS_SEGUIDAS = 5` | `converter_trecho` | uma falha geral (sem internet no primeiro download, problema de GPU ou de disco) gravava o PDF inteiro como texto simples, e a retomada nunca refazia |
-| página faltando em `result.pages` vira erro | `_Docling.converter` | com `PARTIAL_SUCCESS`, o Docling descartava páginas e elas sumiam do Markdown sem aviso |
-| `VERSAO_CACHE` passou de 2 para 3 | constantes | invalida o progresso feito com o script antigo |
-| texto de dentro das figuras volta ao `.md` | seção TEXTO DE DENTRO DAS FIGURAS, `itens_do_trecho`, `processar_pdf` [3/3] | o Docling deixa como filha da figura a linha que a caixa da arte engloba, e o Markdown não a exporta; no Core Rulebook sumiam parágrafos (págs. 414-417 e 446) e cinco títulos de perícia |
-| títulos no nível dos marcadores do PDF | seção NÍVEIS DOS TÍTULOS, `processar_pdf` [3/3] | o Docling marca todo título como `##`; no Core Rulebook eram 2.798, todos iguais |
-| links no sumário do livro (`PDF2MD_LINKS_SUMARIO`) | seção LINKS NO SUMÁRIO, `main`, `.env.exemplo` | o Will lê no Obsidian e queria navegar pelo sumário; o modo 2 serve ao GitHub/VS Code. Fica atrás de variável para não mudar a saída do João |
-| `PDF2MD_FIGURAS` e `--com-figuras` | `main`, `ler_argumentos`, `.env.exemplo` | no Core Rulebook saíram 445 PNG, a maioria de arte e de número de página. O Will quer sem figuras, e o João, com: por isso a constante continua `True` e o `.env` do Will desliga |
+| `do_cell_matching = True` sempre | `criar_conversor` (`processo_docling.py`) | com `False` e OCR forçado, o docling 2.142 devolve a tabela com as células vazias (teste A/B em `testes\teste_cell_matching.py`) |
+| `SALVAR_FIGURAS` passado ao filho | `Vigia.iniciar` (`vigia.py`), `_processo_docling` (`processo_docling.py`) | `--sem-figuras` não fazia efeito, por causa da regra do spawn |
+| o filho reinicia a cada `"erro"` | `converter_trecho` (`conversao.py`) | um erro de CUDA deixa a GPU inutilizável até o processo morrer; antes, o resto do PDF virava texto simples |
+| `ABORTAR_APOS_FALHAS_SEGUIDAS = 5` | `converter_trecho` (`conversao.py`) | uma falha geral (sem internet no primeiro download, problema de GPU ou de disco) gravava o PDF inteiro como texto simples, e a retomada nunca refazia |
+| página faltando em `result.pages` vira erro | `_Docling.converter` (`processo_docling.py`) | com `PARTIAL_SUCCESS`, o Docling descartava páginas e elas sumiam do Markdown sem aviso |
+| `VERSAO_CACHE` passou de 2 para 3 | `config.py` | invalida o progresso feito com o script antigo |
+| texto de dentro das figuras volta ao `.md` | `montagem\figuras.py` (a antiga seção TEXTO DE DENTRO DAS FIGURAS), `itens_do_trecho` (`montagem\documento.py`), `processar_pdf` [3/3] (`processamento.py`) | o Docling deixa como filha da figura a linha que a caixa da arte engloba, e o Markdown não a exporta; no Core Rulebook sumiam parágrafos (págs. 414-417 e 446) e cinco títulos de perícia |
+| títulos no nível dos marcadores do PDF | `montagem\titulos.py` (a antiga seção NÍVEIS DOS TÍTULOS), `processar_pdf` [3/3] (`processamento.py`) | o Docling marca todo título como `##`; no Core Rulebook eram 2.798, todos iguais |
+| links no sumário do livro (`PDF2MD_LINKS_SUMARIO`) | `montagem\sumario.py` (a antiga seção LINKS NO SUMÁRIO), `main` (`entrada.py`), `.env.exemplo` | o Will lê no Obsidian e queria navegar pelo sumário; o modo 2 serve ao GitHub/VS Code. Fica atrás de variável para não mudar a saída do João |
+| `PDF2MD_FIGURAS` e `--com-figuras` | `main` e `ler_argumentos` (`entrada.py`), `.env.exemplo` | no Core Rulebook saíram 445 PNG, a maioria de arte e de número de página. O Will quer sem figuras, e o João, com: por isso a constante continua `True` e o `.env` do Will desliga |
 
-Para ver tudo o que mudou em relação ao original:
-`git diff $(git rev-list --max-parents=0 HEAD) -- converter_gpu3.py`.
-Se o João tiver uma versão nova feita fora do repositório, ela entra num branch criado a partir
-do 1º commit e é mesclada depois. Assim, as correções não se perdem.
+Para ver o que mudou em relação ao original até a separação em módulos (a tag
+`antes-dos-modulos`, o último commit com o script num arquivo só):
+`git diff $(git rev-list --max-parents=0 HEAD) antes-dos-modulos -- converter_gpu3.py`.
+Daí em diante, o histórico está nos módulos: `git log antes-dos-modulos.. -- pdf2md.py conversor`.
+Desde a separação, toda mudança entra nos módulos. O João confirmou em 29/10/2026 que não havia
+versão dele feita fora do repositório.
 
 ## Problemas conhecidos, deixados sem correção de propósito
 
@@ -415,7 +477,7 @@ do 1º commit e é mesclada depois. Assim, as correções não se perdem.
 - **`force_full_page_ocr` está obsoleto** no docling 2.142. Ainda é aceito e vira
   `mode=OcrMode.FULL_PAGE`. Se uma versão nova remover o parâmetro, `criar_conversor` quebra nos
   dois `EasyOcrOptions`.
-- **Docstring**: o bloco "Uso" cita `pdf_para_markdown.py`, e o hardware descrito é o do João.
+- **Docstring**: o hardware descrito na docstring do `pdf2md.py` é o do João.
 
 ## Desempenho (referência)
 
@@ -462,7 +524,8 @@ novo), mas o conteúdo é o mesmo:
 
 **Regressão com páginas reais** (`testes\teste_regressao.py`). Serve para saber se uma mudança
 alterou a saída sem converter o livro inteiro, que leva horas. Compara a saída de agora com a
-referência guardada em `<fixtures>`, fora do repositório (o caminho fica no `CLAUDE.local.md`).
+referência guardada em `<fixtures>`, fora do repositório (o caminho, cada um anota no seu
+`CLAUDE.local.md`).
 São duas bases, cada uma com o PDF e uma pasta `referencia\` no formato da saída do conversor:
 - `core_completo`: o Core Rulebook inteiro. A referência é a conversão de 23/10/2026, remontada
   em 28/10/2026.
@@ -480,10 +543,10 @@ Os modos:
   na 3ª casa decimal: por isso o CSV é comparado com `TOLERANCIA_CSV` (0,01). O JSON não é
   comparado, porque muda a cada conversão (`binary_hash` e caixas de figura e tabela com
   variação de centésimos de ponto).
-  A referência foi gerada com Python 3.14 e torch 2.14.1+cu130. No Python 3.12 com torch
-  2.11.0+cu128 (29/10/2026), duas conversões deram o mesmo `.md`, que difere da referência só
-  num `<!-- image -->` a menos, no meio da tabela de Perception. O tempo ficou igual (~250 s),
-  menos na primeira conversão depois de instalar o torch, que levou ~300 s.
+  A referência da amostra é de 29/10/2026, no Python 3.12 com torch 2.11.0+cu128. A anterior,
+  do Python 3.14 com torch 2.14.1+cu130, tinha um `<!-- image -->` a mais, no meio da tabela de
+  Perception, e o Will aceitou a troca. A conversão leva ~250 s, menos a primeira depois de
+  instalar o torch, que leva ~300 s.
 - `tudo`: os dois.
 
 Diferença sai como resumo na tela e diff inteiro num arquivo na pasta de trabalho. Se a
@@ -502,8 +565,10 @@ conversão do livro> <fixtures>`. O script pula a base que já existe. A referê
 depois, de `teste_regressao.py ... conversao --atualizar`. O pdfium não grava marcadores, então o
 gerador os acrescenta ao PDF numa atualização incremental e confere que são os do livro.
 
-Depois de mexer no script, rode `.venv\Scripts\python.exe -m py_compile converter_gpu3.py`, a
-regressão e o teste que cobre a mudança:
+Depois de mexer no script, rode `.venv\Scripts\python.exe -m compileall -q pdf2md.py conversor`,
+a regressão e o teste que cobre a mudança. O `compileall` compila a pasta inteira, e o
+`py_compile` precisaria de cada arquivo na linha de comando. Nos comandos, `<pasta do script>` é a
+raiz do repositório, onde fica o `pdf2md.py`:
 
 | Teste | Como rodar | Resultado esperado |
 |---|---|---|
@@ -527,7 +592,7 @@ raiz do repositório em caminho absoluto, porque o teste roda com a pasta atual 
     PY=<repo>/.venv/Scripts/python.exe
     $PY -I <repo>/testes/gerar_pdf_teste.py "$S/figura.pdf" figura
     HF_HOME=<HF_HOME> EASYOCR_MODULE_PATH=<EASYOCR_MODULE_PATH> PYTHONUTF8=1 \
-      $PY <repo>/converter_gpu3.py "$S/figura.pdf" -o "$S" > "$S/execucao.log" 2>&1; echo "exit=$?"
+      $PY <repo>/pdf2md.py "$S/figura.pdf" -o "$S" > "$S/execucao.log" 2>&1; echo "exit=$?"
 
 Os outros testes:
 - **Aborto**: crie a pasta `"$S/hf_vazio"` e rode o mesmo comando trocando as variáveis por
@@ -535,17 +600,22 @@ Os outros testes:
 - **`teste_parcial.py` e `teste_cell_matching.py`**: precisam das mesmas três variáveis do teste
   de fumaça. Rode com `$PY -I`.
 - **`-I` e acentos**: o `-I` ignora as variáveis `PYTHON*`, inclusive o `PYTHONUTF8`. Script que
-  importa o `converter_gpu3` e imprime emoji precisa de `-X utf8` junto, ou quebra em cp1252.
+  importa o pacote `conversor` e imprime emoji precisa de `-X utf8` junto, ou quebra em cp1252.
 
 ## Ao editar o script
 
 - Siga o estilo do João:
   - nomes e comentários em português;
-  - constante nova no bloco CONFIGURAÇÃO, com o comentário na mesma linha, ou acima dela quando
-    precisar de explicação;
+  - constante nova no `config.py` ou, quando só uma etapa da montagem usa, no módulo da etapa.
+    O comentário vai na mesma linha, ou acima dela quando precisar de explicação;
   - mensagens ao usuário com emoji;
   - `gravar_atomico` para tudo o que vai para a pasta de progresso.
+- Na montagem, os imports só vão de `figuras`, `titulos` e `sumario` para `documento`, e de
+  `titulos` para `sumario`. O que passar a servir a mais de uma etapa vai para o `documento.py`:
+  assim não surge import circular.
 - O script aceita várias versões do docling, com `try/except ImportError`, `getattr` e `hasattr`.
   Mantenha esse padrão ao usar uma API nova.
-- O original do João é o 1º commit: não reescreva o histórico.
-- Comportamento novo ou alterado precisa ser registrado na docstring do topo e no `LEIA-ME.md`.
+- O original do João é o 1º commit, e a tag `antes-dos-modulos` marca o último commit com o
+  script num arquivo só: não reescreva o histórico.
+- Comportamento novo ou alterado precisa ser registrado na docstring do topo do `pdf2md.py` e no
+  `LEIA-ME.md`.

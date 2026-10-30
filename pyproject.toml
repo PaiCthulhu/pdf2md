@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [tool.uv]
-# Não é pacote: o uv só cuida do .venv. O conversor é o converter_gpu3.py, rodado pelo pdf2md.cmd.
+# Não é pacote: o uv só cuida do .venv. O conversor é o pdf2md.py com o pacote conversor/, rodado pelo pdf2md.cmd.
 package = false
 # Roda só em Windows com CUDA; evita resolver para plataformas sem o torch do índice cu128.
 environments = ["sys_platform == 'win32'"]

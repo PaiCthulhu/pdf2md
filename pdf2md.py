@@ -1,0 +1,71 @@
+"""
+Conversor PDF -> Markdown com Docling, otimizado para máxima precisão
+em documentos mistos (páginas nativas + páginas escaneadas), em inglês.
+
+Ajustado para: Ryzen 7 5700X (8 núcleos), 32 GB RAM, RTX 4060 Ti (8 ou 16 GB).
+
+Recursos
+  - Detecção página a página: NATIVA (texto digital) ou ESCANEADA (sem texto,
+    ou com camada de OCR invisível). Só as escaneadas levam OCR forçado.
+  - Retomada: cada trecho convertido fica salvo em <nome>_docling/. Se a
+    conversão for interrompida, basta rodar de novo que ela continua de onde parou.
+  - Isolamento: o Docling roda num processo separado. Se uma página derrubar o
+    Docling (crash nativo, sem mensagem de erro), o script reinicia o processo,
+    isola a página culpada e a converte em modo seguro.
+  - Figuras extraídas como PNG em <nome>_imagens/ e referenciadas no Markdown.
+  - Prosa e títulos que o Docling deixa dentro da caixa de uma figura voltam ao
+    lugar deles no Markdown (conversor/montagem/figuras.py).
+  - Títulos no nível do sumário (marcadores) do PDF, quando houver: capítulo "#",
+    seção "##", e assim por diante (conversor/montagem/titulos.py).
+  - Links nas entradas da página de sumário do livro para os títulos do .md, com
+    PDF2MD_LINKS_SUMARIO = 1 (Obsidian) ou 2 (GitHub/VS Code)
+    (conversor/montagem/sumario.py).
+  - Relatório de qualidade por página (<nome>_qualidade.csv).
+  - JSON do Docling (estrutura completa, sem perdas) em <nome>_docling/unidades/.
+  - Modo em lote pela linha de comando.
+
+Uso
+  python pdf2md.py                        # interativo
+  python pdf2md.py arquivo.pdf            # um arquivo, todas as páginas
+  python pdf2md.py pasta/ outra.pdf       # vários PDFs, sem perguntas
+  python pdf2md.py doc.pdf -p "10-50" -m nativo -o saida/
+  python pdf2md.py doc.pdf --recomecar    # ignora o progresso salvo
+
+Dependências: docling, torch (com CUDA). pypdfium2 e tqdm já vêm com o docling.
+
+Ajustes em relação ao converter_gpu3.py original (23/10/2026, testados com docling 2.142):
+  - Tabelas de páginas escaneadas: do_cell_matching ligado também no OCR (desligado,
+    o docling atual devolve a tabela com as células vazias).
+  - --sem-figuras chega ao processo do Docling (antes o filho via sempre o padrão).
+  - Erro comum do Docling também reinicia o processo (erro de CUDA deixa a GPU
+    inutilizável até o processo morrer), e várias páginas seguidas falhando em todas
+    as tentativas abortam o PDF sem gravar o trecho atual (ABORTAR_APOS_FALHAS_SEGUIDAS).
+  - Página que o Docling descarta em silêncio (PARTIAL_SUCCESS) agora conta como
+    falha e passa pelas tentativas alternativas.
+  - PDF2MD_FIGURAS=0 no ambiente desliga as figuras sem mexer em SALVAR_FIGURAS
+    (num livro de RPG saíam centenas de PNG de arte e de número de página).
+    --com-figuras e --sem-figuras vencem a variável.
+  - Níveis dos títulos: o Docling marca todo título como "##". Na montagem, se o PDF tem
+    marcadores, os títulos seguem o nível deles (NIVEIS_PELOS_MARCADORES). Só mexe na
+    montagem: não invalida o progresso, e rodar um PDF já convertido só remonta o .md.
+  - Links no sumário do livro (LINKS_NO_SUMARIO, ou PDF2MD_LINKS_SUMARIO no ambiente):
+    0 = sem links (padrão), 1 = Obsidian, 2 = GitHub/VS Code. Também só na montagem.
+  - Texto de dentro das figuras (RECUPERAR_TEXTO_DAS_FIGURAS, 28/10/2026): a linha que a caixa
+    de uma figura engloba fica como filha da figura no Docling e não ia para o Markdown (num
+    livro de RPG sumiam parágrafos e títulos de perícia). Na montagem, a prosa e os títulos
+    voltam ao lugar deles, a partir do JSON salvo. Também só na montagem.
+"""
+
+
+if __name__ == "__main__":
+    # Tudo aqui dentro: o processo do Docling ("spawn") roda este arquivo de novo e não deve
+    # carregar o resto do conversor. Com -I, o Python não põe a pasta do script no caminho.
+    import multiprocessing as mp
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from conversor.entrada import main
+
+    mp.freeze_support()
+    main()

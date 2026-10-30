@@ -1,5 +1,5 @@
 """Teste da recuperação do texto de dentro das figuras (seção TEXTO DE DENTRO DAS FIGURAS do
-converter_gpu3.py), sem GPU.
+conversor/montagem/figuras.py), sem GPU.
 
 1. Sintético (sempre roda): um JSON de trecho feito à mão, nos dois modos de figura (marcador
    <!-- image --> e ![Image](...)). Uma figura engloba: a continuação de um parágrafo que o
@@ -21,7 +21,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, sys.argv[1])
-import converter_gpu3 as c  # noqa: E402
+import pypdfium2 as pdfium  # noqa: E402
+from conversor.config import NATIVA  # noqa: E402
+from conversor.montagem.figuras import escapar_md, recuperar_texto_das_figuras  # noqa: E402
+from conversor.montagem.titulos import ajustar_titulos, ler_titulos  # noqa: E402
+from conversor.paginas import classificar_pagina, montar_unidades  # noqa: E402
+from conversor.progresso import arquivos_unidade  # noqa: E402
 
 falhas = []
 
@@ -92,33 +97,33 @@ ESPERADO = [
     CORPO,
 ]
 
-unidades = [(c.NATIVA, [1])]
+unidades = [(NATIVA, [1])]
 with tempfile.TemporaryDirectory() as pasta:
     ctx = SimpleNamespace(pasta_unidades=Path(pasta))
-    c.arquivos_unidade(ctx, c.NATIVA, [1]).json.write_text(json.dumps(doc), encoding="utf-8")
+    arquivos_unidade(ctx, NATIVA, [1]).json.write_text(json.dumps(doc), encoding="utf-8")
     for modo, figura in (("sem figuras", "<!-- image -->"), ("com figuras", "![Image](Teste_imagens/p00001_01.png)")):
         print(f"\n--- Sintético, {modo}")
         md = f"{PEDACO_1} {PEDACO_2}\n\n{textos[1]['text']}\n\n{figura}\n\n{CORPO}"
-        c.arquivos_unidade(ctx, c.NATIVA, [1]).md.write_text(md, encoding="utf-8")  # o trecho está pronto
-        novas = c.recuperar_texto_das_figuras(ctx, unidades, [md])
+        arquivos_unidade(ctx, NATIVA, [1]).md.write_text(md, encoding="utf-8")  # o trecho está pronto
+        novas = recuperar_texto_das_figuras(ctx, unidades, [md])
         esperado = "\n".join(ESPERADO).replace("{figura}", figura)
         conferir(novas[0] == esperado, "o .md sai com cada trecho no lugar, uma vez só, sem rótulo, legenda nem número")
         if novas[0] != esperado:
             print("   obtido:\n" + "\n".join(f"   | {linha}" for linha in novas[0].split("\n")))
-        _, _, titulos = c.ler_titulos(ctx, unidades, novas)
+        _, _, titulos = ler_titulos(ctx, unidades, novas)
         heal = next((t for t in titulos if t.texto == "Heal (Wis)"), None)
         conferir(heal is not None and heal.bbox is not None,
                  "a etapa dos títulos acha o título recuperado com a caixa dele (para o estilo da fonte)")
-        de_novo = c.recuperar_texto_das_figuras(ctx, unidades, novas)
+        de_novo = recuperar_texto_das_figuras(ctx, unidades, novas)
         conferir(de_novo == novas, "rodar de novo sobre o resultado não muda nada (o que já está no .md não entra de novo)")
     print("\n--- Sintético, recuperação desligada")
     ctx.itens = None
-    _, sequencia, _ = c.ler_titulos(ctx, unidades, [md])
+    _, sequencia, _ = ler_titulos(ctx, unidades, [md])
     conferir(not any(item.recuperado for _, item, _ in sequencia), "sem a etapa, os títulos leem só os itens do corpo")
     print("\n--- Sintético, trecho não convertido")
-    c.arquivos_unidade(ctx, c.NATIVA, [1]).md.unlink()
+    arquivos_unidade(ctx, NATIVA, [1]).md.unlink()
     erro = "<!-- ERRO: páginas 1 não convertidas -->"
-    conferir(c.recuperar_texto_das_figuras(ctx, unidades, [erro]) == [erro],
+    conferir(recuperar_texto_das_figuras(ctx, unidades, [erro]) == [erro],
              "trecho sem .md (só o aviso de erro) fica como está, mesmo com o JSON lá")
 
 
@@ -139,7 +144,7 @@ class Cenario:
         ref = {"$ref": f"#/texts/{len(self.doc['texts']) - 1}"}
         if pai is None:
             self.doc["body"]["children"].append(ref)
-            self.md.append(("## " if rotulo == "section_header" else "") + c.escapar_md(conteudo))
+            self.md.append(("## " if rotulo == "section_header" else "") + escapar_md(conteudo))
         return ref
 
     def figura(self, bbox):
@@ -154,11 +159,11 @@ class Cenario:
     def conferir(self, *esperado):
         with tempfile.TemporaryDirectory() as pasta:
             ctx = SimpleNamespace(pasta_unidades=Path(pasta))
-            arq = c.arquivos_unidade(ctx, c.NATIVA, [1])
+            arq = arquivos_unidade(ctx, NATIVA, [1])
             arq.json.write_text(json.dumps(self.doc), encoding="utf-8")
             arq.md.write_text("\n\n".join(self.md), encoding="utf-8")
             with contextlib.redirect_stdout(io.StringIO()):
-                obtido = c.recuperar_texto_das_figuras(ctx, [(c.NATIVA, [1])], ["\n\n".join(self.md)])[0]
+                obtido = recuperar_texto_das_figuras(ctx, [(NATIVA, [1])], ["\n\n".join(self.md)])[0]
         conferir(obtido == "\n\n".join(esperado), self.nome)
         if obtido != "\n\n".join(esperado):
             print("   obtido:\n" + "\n".join(f"   | {linha}" for linha in obtido.split("\n")))
@@ -222,7 +227,7 @@ s.item(Q1[:-1] + Q2, None, provs=[
     {"page_no": 1, "bbox": caixa(C2[0], 760, C2[1], 740), "charspan": [len(Q1) + 1, len(Q1) + 1 + len(Q2)]}])
 s.figura(caixa(60, 700, 540, 400))
 s.filho("locks are not built-in but usually run through two rings, one on the door.", caixa(C1[0], 630, C1[1], 620))
-s.conferir(c.escapar_md(Q1[:-1] + Q2), "locks are not built-in but usually run through two rings, one on the door.",
+s.conferir(escapar_md(Q1[:-1] + Q2), "locks are not built-in but usually run through two rings, one on the door.",
            "<!-- image -->")
 
 s = Cenario("itens de lista dentro da figura saem um por linha, com '- '")
@@ -239,15 +244,15 @@ s.conferir("The following options are available to every character at first leve
 if len(sys.argv) >= 4:
     print("\n--- Core Rulebook")
     caminho_pdf, pasta_cache = Path(sys.argv[2]), Path(sys.argv[3])
-    pdf = c.pdfium.PdfDocument(str(caminho_pdf))
+    pdf = pdfium.PdfDocument(str(caminho_pdf))
     paginas = list(range(1, len(pdf) + 1))
-    tipos = {p: c.classificar_pagina(pdf, p - 1) for p in paginas}
+    tipos = {p: classificar_pagina(pdf, p - 1) for p in paginas}
     pdf.close()
-    unidades = c.montar_unidades(paginas, tipos)
+    unidades = montar_unidades(paginas, tipos)
     ctx = SimpleNamespace(caminho_pdf=caminho_pdf.resolve(), pasta_unidades=(pasta_cache / "unidades").resolve())
-    partes = [c.arquivos_unidade(ctx, t, p).md.read_text(encoding="utf-8").strip() for t, p in unidades]
-    partes = c.recuperar_texto_das_figuras(ctx, unidades, partes)
-    linhas = "\n".join(c.ajustar_titulos(ctx, unidades, partes)).split("\n")
+    partes = [arquivos_unidade(ctx, t, p).md.read_text(encoding="utf-8").strip() for t, p in unidades]
+    partes = recuperar_texto_das_figuras(ctx, unidades, partes)
+    linhas = "\n".join(ajustar_titulos(ctx, unidades, partes)).split("\n")
 
     def uma_linha(trecho):
         achadas = [i for i, linha in enumerate(linhas) if trecho in linha]

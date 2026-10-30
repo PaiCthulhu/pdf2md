@@ -1,6 +1,6 @@
 @echo off
 setlocal
-rem Conversor PDF -> Markdown com Docling (converter_gpu3.py), rodando no .venv\ do repositorio.
+rem Conversor PDF -> Markdown com Docling (pdf2md.py e pacote conversor), rodando no .venv\ do repositorio.
 rem A configuracao desta maquina vem do .env (modelo: .env.exemplo): pastas, modelos, figuras, links.
 set "CASA=%~dp0"
 rem O .env e lido em UTF-8 (o padrao do Bloco de Notas); depois a pagina de codigo do console volta
@@ -21,7 +21,7 @@ for %%I in ("%PDF2MD_PYTHON%") do set "PDF2MD_PYTHON=%%~fI"
 if defined HF_HOME for %%I in ("%HF_HOME%") do set "HF_HOME=%%~fI"
 if defined EASYOCR_MODULE_PATH for %%I in ("%EASYOCR_MODULE_PATH%") do set "EASYOCR_MODULE_PATH=%%~fI"
 popd
-set "SCRIPT=%CASA%converter_gpu3.py"
+set "SCRIPT=%CASA%pdf2md.py"
 
 if exist "%PDF2MD_PYTHON%" goto :python_ok
 echo Python nao encontrado: "%PDF2MD_PYTHON%"

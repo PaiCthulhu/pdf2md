@@ -5,7 +5,7 @@ base é uma pasta com o PDF e uma pasta referencia\\ no formato da saída do con
 - montagem (sem GPU, ~1 min): remonta cada base a partir do progresso salvo da referência
   (testes/remontar_titulos.py) e compara com o _completo.md dela. Cobre o texto de dentro das
   figuras, os níveis dos títulos e os links do sumário.
-- conversao (GPU, ~4 min): converte de novo a amostra (core_amostra) com o converter_gpu3.py,
+- conversao (GPU, ~4 min): converte de novo a amostra (core_amostra) com o pdf2md.py,
   do zero, e compara o .md e o CSV de qualidade (o CSV com TOLERANCIA_CSV). Cobre também o
   Docling. O JSON não é comparado: muda a cada conversão (binary_hash e caixas com variação de
   centésimos de ponto), e o que importa dele chega ao .md.
@@ -40,7 +40,7 @@ TOLERANCIA_CSV = 0.01
 class Base:
     """Uma base das fixtures: o PDF e a referência (<nome>_completo.md, CSV, <seguro>_docling)."""
 
-    def __init__(self, c, pasta):
+    def __init__(self, pasta):
         pdfs = sorted(pasta.glob("*.pdf"))
         if len(pdfs) != 1:
             raise SystemExit(f"❌ {pasta} precisa ter exatamente um PDF")
@@ -48,7 +48,8 @@ class Base:
         self.referencia = pasta / "referencia"
         self.md = f"{self.pdf.stem}_completo.md"
         self.csv = f"{self.pdf.stem}_qualidade.csv"
-        self.cache = f"{c.nome_seguro(self.pdf.stem)}_docling"
+        from conversor.util import nome_seguro
+        self.cache = f"{nome_seguro(self.pdf.stem)}_docling"
 
 
 def comparar(rotulo, atual, referencia, arq_diff):
@@ -106,9 +107,10 @@ def comparar_csv(rotulo, atual, referencia, arq_diff):
     return comparar(rotulo, atual, referencia, arq_diff)
 
 
-def montagem(c, bases, trabalho, atualizar):
+def montagem(bases, trabalho, atualizar):
+    from conversor import config
     from remontar_titulos import remontar
-    c.LINKS_NO_SUMARIO = LINKS_DA_REFERENCIA
+    config.LINKS_NO_SUMARIO = LINKS_DA_REFERENCIA
     print("🧩 Montagem, sem GPU")
     tudo_igual = True
     for base in bases:
@@ -119,7 +121,7 @@ def montagem(c, bases, trabalho, atualizar):
                              "primeira conversão: rode o modo conversao com --atualizar")
         if not md_ref.exists() and not atualizar:
             raise SystemExit(f"❌ {md_ref} não existe: rode com --atualizar para criar a referência")
-        atual = remontar(c, base.pdf, base.referencia / base.cache)
+        atual = remontar(base.pdf, base.referencia / base.cache)
         print(f"   ⏱️  {base.nome}: {time.time() - inicio:.1f}s")
         referencia = md_ref.read_text(encoding="utf-8") if md_ref.exists() else ""
         if not comparar(f"{base.nome} .md", atual, referencia, trabalho / f"montagem_{base.nome}.diff"):
@@ -130,7 +132,7 @@ def montagem(c, bases, trabalho, atualizar):
     return tudo_igual
 
 
-def conversao(c, base, script, trabalho, atualizar):
+def conversao(base, script, trabalho, atualizar):
     print("🔥 Conversão na GPU")
     for variavel in ("HF_HOME", "EASYOCR_MODULE_PATH"):
         if not os.environ.get(variavel):
@@ -178,15 +180,14 @@ if __name__ == "__main__":
 
     sys.path.insert(0, str(pasta_script))
     sys.path.insert(0, str(Path(__file__).resolve().parent))  # o -I não põe a pasta do teste no caminho
-    import converter_gpu3 as c  # noqa: E402
 
     trabalho.mkdir(parents=True, exist_ok=True)
     resultados = []
     if modo in ("montagem", "tudo"):
-        bases = [Base(c, fixtures / nome) for nome in BASES_DA_MONTAGEM]
-        resultados.append(montagem(c, bases, trabalho, atualizar))
+        bases = [Base(fixtures / nome) for nome in BASES_DA_MONTAGEM]
+        resultados.append(montagem(bases, trabalho, atualizar))
     if modo in ("conversao", "tudo"):
-        resultados.append(conversao(c, Base(c, fixtures / BASE_DA_CONVERSAO), pasta_script / "converter_gpu3.py",
+        resultados.append(conversao(Base(fixtures / BASE_DA_CONVERSAO), pasta_script / "pdf2md.py",
                                     trabalho, atualizar))
     if all(resultados):
         print("✅ Tudo igual à referência")

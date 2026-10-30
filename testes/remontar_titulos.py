@@ -2,7 +2,7 @@
 títulos e os links do sumário, sem GPU.
 
 Serve para iterar nas seções TEXTO DE DENTRO DAS FIGURAS, NÍVEIS DOS TÍTULOS e LINKS NO
-SUMÁRIO do converter_gpu3.py sem rodar o conversor (que sobe o Docling na GPU mesmo sem ter
+SUMÁRIO do pacote conversor/ sem rodar o conversor (que sobe o Docling na GPU mesmo sem ter
 nada para converter). Só lê o PDF e a pasta _docling; grava apenas o .md de saída. Os links
 seguem PDF2MD_LINKS_SUMARIO (0, 1, 2). O teste_regressao.py usa a função remontar.
 
@@ -14,44 +14,53 @@ from pathlib import Path
 from types import SimpleNamespace
 
 
-def remontar(c, caminho_pdf, pasta_cache):
+def remontar(caminho_pdf, pasta_cache):
     """Texto do .md final, montado como em processar_pdf, a partir do progresso salvo.
-    c é o módulo converter_gpu3 já importado."""
+    A pasta do script já tem de estar no sys.path."""
+    import pypdfium2 as pdfium
+    from conversor.config import RECUPERAR_TEXTO_DAS_FIGURAS
+    from conversor.montagem.figuras import recuperar_texto_das_figuras
+    from conversor.montagem.titulos import ajustar_titulos
+    from conversor.paginas import classificar_pagina, montar_unidades
+    from conversor.progresso import arquivos_unidade
+    from conversor.util import resumir_intervalos, separador_md
+
     # Mesma divisão em trechos da conversão (modo automático, todas as páginas)
-    pdf = c.pdfium.PdfDocument(str(caminho_pdf))
+    pdf = pdfium.PdfDocument(str(caminho_pdf))
     paginas = list(range(1, len(pdf) + 1))
-    tipos = {p: c.classificar_pagina(pdf, p - 1) for p in paginas}
+    tipos = {p: classificar_pagina(pdf, p - 1) for p in paginas}
     pdf.close()
-    unidades = c.montar_unidades(paginas, tipos)
+    unidades = montar_unidades(paginas, tipos)
 
     ctx = SimpleNamespace(caminho_pdf=Path(caminho_pdf).resolve(),
                           pasta_unidades=(Path(pasta_cache) / "unidades").resolve())
     partes = []
     for tipo, pags in unidades:
-        arq = c.arquivos_unidade(ctx, tipo, pags).md
+        arq = arquivos_unidade(ctx, tipo, pags).md
         if arq.exists():
             partes.append(arq.read_text(encoding="utf-8").strip())
         else:
-            partes.append(f"<!-- ERRO: páginas {c.resumir_intervalos(pags)} não convertidas -->")
+            partes.append(f"<!-- ERRO: páginas {resumir_intervalos(pags)} não convertidas -->")
 
-    if c.RECUPERAR_TEXTO_DAS_FIGURAS:  # mesma ordem da montagem em processar_pdf
-        partes = c.recuperar_texto_das_figuras(ctx, unidades, partes)
-    novas = c.ajustar_titulos(ctx, unidades, partes)
-    return c.separador_md().join(novas) + "\n"
+    if RECUPERAR_TEXTO_DAS_FIGURAS:  # mesma ordem da montagem em processar_pdf
+        partes = recuperar_texto_das_figuras(ctx, unidades, partes)
+    novas = ajustar_titulos(ctx, unidades, partes)
+    return separador_md().join(novas) + "\n"
 
 
 if __name__ == "__main__":
     sys.path.insert(0, sys.argv[1])
-    import converter_gpu3 as c  # noqa: E402
+    from conversor import config  # noqa: E402
+    from conversor.entrada import ler_variavel  # noqa: E402
 
     caminho_pdf, pasta_cache, destino = Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4])
     # O -I ignora só as variáveis PYTHON*; a do conversor chega normalmente
-    links = c.ler_variavel(c.VARIAVEL_LINKS, ("0", "1", "2"))
+    links = ler_variavel(config.VARIAVEL_LINKS, ("0", "1", "2"))
     if links is not None:
-        c.LINKS_NO_SUMARIO = int(links)
+        config.LINKS_NO_SUMARIO = int(links)
 
     inicio = time.time()
-    texto = remontar(c, caminho_pdf, pasta_cache)
+    texto = remontar(caminho_pdf, pasta_cache)
     print(f"⏱️  Classificação, texto das figuras, títulos e links: {time.time() - inicio:.1f}s")
     destino.write_text(texto, encoding="utf-8")
     print(f"📄 {destino}")

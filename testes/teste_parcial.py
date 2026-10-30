@@ -1,7 +1,7 @@
 """Força PARTIAL_SUCCESS (document_timeout minúsculo) e confere que _Docling.converter acusa a falha.
 
 Uso (com HF_HOME e EASYOCR_MODULE_PATH no ambiente, com os valores do .env):
-  .venv/Scripts/python.exe -I testes/teste_parcial.py <pasta do converter_gpu3.py> <pdf nativo6> <pasta de saída>
+  .venv/Scripts/python.exe -I testes/teste_parcial.py <pasta do pdf2md.py> <pdf nativo6> <pasta de saída>
 Esperado: controle "6 de 6"; com 0.5 s e 0.001 s, "RuntimeError -> Docling descartou 6 de 6 ...".
 Roda o Docling no próprio processo, na GPU: não use com uma conversão em andamento.
 """
@@ -11,11 +11,12 @@ from pathlib import Path
 
 warnings.filterwarnings("ignore")
 sys.path.insert(0, sys.argv[1])
-import converter_gpu3 as m  # noqa: E402
+from conversor.config import NATIVA, NIVEL_NORMAL  # noqa: E402
+from conversor.processo_docling import _Docling  # noqa: E402
 
 pdf, saida = sys.argv[2], Path(sys.argv[3])
 saida.mkdir(parents=True, exist_ok=True)
-motor = m._Docling(None)
+motor = _Docling(None)
 OpcoesOrig = motor.d.Opcoes
 
 
@@ -28,7 +29,7 @@ def usar_timeout(segundos):
     motor.chave = None  # força recriar o conversor com a opção nova
 
 
-job = dict(pdf=pdf, tipo=m.NATIVA, pags=list(range(1, 7)), nivel=m.NIVEL_NORMAL,
+job = dict(pdf=pdf, tipo=NATIVA, pags=list(range(1, 7)), nivel=NIVEL_NORMAL,
            pasta_unidades=str(saida), pasta_imgs=str(saida / "imgs"), nome_base="t5")
 
 usar_timeout(None)
