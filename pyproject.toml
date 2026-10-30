@@ -2,7 +2,7 @@
 name = "pdf2md"
 version = "0.1.0"
 description = "Conversor PDF -> Markdown com Docling na GPU, para PDFs digitais, escaneados ou mistos."
-readme = "LEIA-ME.md"
+readme = "README.md"
 requires-python = "==3.12.*"
 dependencies = [
     "torch==2.11.0",

@@ -28,8 +28,9 @@ Nos arquivos versionados, use caminho relativo à raiz do repositório ou um mar
 | `pdf2md.cmd` | lê o `.env` e roda o `pdf2md.py` com o Python do `.venv\` |
 | `.env.exemplo` | modelo do `.env`: pastas de entrada e saída, modelos, figuras e links |
 | `pyproject.toml`, `uv.lock` | as dependências. O `uv sync` cria o `.venv\` |
-| `LEIA-ME.md` | manual de uso. É ASCII sem acento de propósito |
+| `README.md` | manual de uso, que o GitHub mostra na página do repositório |
 | `todo.md` | diagnóstico dos defeitos da conversão e o que falta fazer |
+| `docs\arquitetura.md` | por que a estrutura é esta: a entrada sem `python -m`, a entrada sem import no topo, o `documento.py` e como a separação em módulos foi conferida. Leia antes de reorganizar o código |
 | `testes\` | gerador de PDF sintético e testes de regressão (ver "Testes") |
 | `.venv\` | venv do uv, com torch, docling e easyocr. Fica fora do git |
 | `<entrada>`, `<saída>` | pastas do duplo clique: `PDF2MD_ENTRADA` e `PDF2MD_SAIDA` no `.env`. Sem elas, valem `entrada\` e `saida\` na raiz, fora do git. **Os arquivos são do dono da máquina: não apague nem mova** |
@@ -433,8 +434,8 @@ níveis). Funciona com ou sem marcadores. A comparação de nomes e o `DISTANCIA
 
 ## Correções em relação ao original: não reverter
 
-Estas correções também estão descritas na docstring do topo do `pdf2md.py` e na seção "CORRECOES
-EM RELACAO AO ORIGINAL" do `LEIA-ME.md`. Se mudar algum comportamento, atualize os três lugares.
+Estas correções também estão descritas na docstring do topo do `pdf2md.py` e na seção "Correções
+em relação ao original" do `README.md`. Se mudar algum comportamento, atualize os três lugares.
 Na coluna "Onde", os módulos ficam em `conversor\`.
 
 | Correção | Onde | Por quê |
@@ -618,4 +619,4 @@ Os outros testes:
 - O original do João é o 1º commit, e a tag `antes-dos-modulos` marca o último commit com o
   script num arquivo só: não reescreva o histórico.
 - Comportamento novo ou alterado precisa ser registrado na docstring do topo do `pdf2md.py` e no
-  `LEIA-ME.md`.
+  `README.md`.
