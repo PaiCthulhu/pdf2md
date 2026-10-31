@@ -10,7 +10,8 @@ import pypdfium2 as pdfium
 
 from . import config
 from .config import (
-    NIVEIS_PELOS_MARCADORES, RECUPERAR_TEXTO_DAS_FIGURAS, NORMALIZAR_CARACTERES, NATIVA, ESCANEADA,
+    NIVEIS_PELOS_MARCADORES, RECUPERAR_TEXTO_DAS_FIGURAS, AJUSTAR_TABELAS, NORMALIZAR_CARACTERES, NATIVA,
+    ESCANEADA,
     MODOS_CLI, NIVEL_NORMAL, NIVEL_ALTERNATIVO, log,
 )
 from .util import resumir_intervalos, parse_paginas, nome_seguro, nome_saida, separador_md
@@ -21,6 +22,7 @@ from .progresso import (
 from .conversao import converter_tipo
 from .qualidade import relatorio_qualidade
 from .montagem.figuras import recuperar_texto_das_figuras
+from .montagem.tabelas import ajustar_tabelas
 from .montagem.caracteres import normalizar_caracteres
 from .montagem.titulos import ajustar_titulos
 
@@ -132,6 +134,13 @@ def processar_pdf(caminho_pdf, opcoes, vigia, prefixo="", interativo=False):
             ctx.itens = None  # os títulos voltam a ler os itens sem o texto das figuras
             log.warning(f"Texto de dentro das figuras não recuperado ({type(e).__name__}: {e}); "
                         f"fica de fora, como o Docling gerou.")
+    # Depois das figuras, que acham o ponto de corte no .md do Docling; antes dos caracteres, que
+    # devolvem os traços e tiram os invisíveis do texto refeito das células
+    if AJUSTAR_TABELAS:
+        try:
+            partes = ajustar_tabelas(ctx, unidades, partes)
+        except Exception as e:
+            log.warning(f"Tabelas não ajustadas ({type(e).__name__}: {e}); ficam como o Docling gerou.")
     # Antes dos títulos: o título e o destino do link saem sem os invisíveis e com os traços
     if NORMALIZAR_CARACTERES:
         try:

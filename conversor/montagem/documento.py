@@ -178,6 +178,21 @@ PREFIXO_MIN = 0.4                 # "Wealth" x "Wealth and Money": fração do n
 JANELA_ALINHAMENTO = 60           # linhas procuradas à frente para achar cada item do JSON
 
 
+def emendar(a, b):
+    """Junta dois pedaços do mesmo parágrafo como o Docling junta as linhas: o soft hyphen do
+    fim some, o hífen antes de minúscula também ("dun-" + "geon"); senão, com espaço."""
+    if a.endswith("\xad"):
+        return a[:-1] + b
+    if a.endswith("-") and a[-2:-1].isalpha() and b[:1].islower():
+        return a[:-1] + b
+    return f"{a} {b}"
+
+
+def escapar_md(texto):
+    """O mesmo escape que o Docling aplica ao texto do Markdown: "_" e as entidades & < >."""
+    return html.escape(re.sub(r"(?<!\\)_", r"\\_", texto), quote=False)
+
+
 def chave_texto(texto):
     """Só letras e dígitos, em minúsculas: compara os textos do PDF, do JSON e do Markdown."""
     texto = html.unescape(texto).replace("\\", "")
@@ -232,7 +247,8 @@ def itens_do_trecho(arq_json, pags, com_figuras=False):
                 decoracao=partes[1] == "pictures" and na_margem(prov, rel),
                 caixas=[(pagina_de(p.get("page_no", 1)), caixa_normal(p, doc), (p.get("charspan") or [None])[0])
                         for p in item["prov"]],
-                recuperado=None))
+                recuperado=None,
+                tabela=item if partes[1] == "tables" else None))  # células, para a etapa das tabelas
         if partes[1] == "pictures":
             figuras.append(item)
         else:

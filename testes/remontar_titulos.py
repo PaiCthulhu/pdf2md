@@ -18,9 +18,10 @@ def remontar(caminho_pdf, pasta_cache):
     """Texto do .md final, montado como em processar_pdf, a partir do progresso salvo.
     A pasta do script já tem de estar no sys.path."""
     import pypdfium2 as pdfium
-    from conversor.config import RECUPERAR_TEXTO_DAS_FIGURAS, NORMALIZAR_CARACTERES
+    from conversor.config import RECUPERAR_TEXTO_DAS_FIGURAS, AJUSTAR_TABELAS, NORMALIZAR_CARACTERES
     from conversor.montagem.caracteres import normalizar_caracteres
     from conversor.montagem.figuras import recuperar_texto_das_figuras
+    from conversor.montagem.tabelas import ajustar_tabelas
     from conversor.montagem.titulos import ajustar_titulos
     from conversor.paginas import classificar_pagina, montar_unidades
     from conversor.progresso import arquivos_unidade
@@ -45,6 +46,8 @@ def remontar(caminho_pdf, pasta_cache):
 
     if RECUPERAR_TEXTO_DAS_FIGURAS:  # mesma ordem da montagem em processar_pdf
         partes = recuperar_texto_das_figuras(ctx, unidades, partes)
+    if AJUSTAR_TABELAS:
+        partes = ajustar_tabelas(ctx, unidades, partes)
     if NORMALIZAR_CARACTERES:
         partes = normalizar_caracteres(ctx, unidades, partes)
     novas = ajustar_titulos(ctx, unidades, partes)
@@ -64,6 +67,6 @@ if __name__ == "__main__":
 
     inicio = time.time()
     texto = remontar(caminho_pdf, pasta_cache)
-    print(f"⏱️  Classificação, texto das figuras, caracteres, títulos e links: {time.time() - inicio:.1f}s")
+    print(f"⏱️  Classificação, texto das figuras, tabelas, caracteres, títulos e links: {time.time() - inicio:.1f}s")
     destino.write_text(texto, encoding="utf-8")
     print(f"📄 {destino}")

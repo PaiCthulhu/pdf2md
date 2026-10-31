@@ -438,14 +438,18 @@ def devolver_tracos(linhas, paginas, de_texto, pags, paginas_pdf, rel):
     return novas
 
 
-def normalizar_trecho(texto, tipo, itens, pags, paginas_pdf, evidencia, rel):
-    """O .md de um trecho, sem os invisíveis e com os traços do PDF (só no trecho nativo)."""
+def normalizar_trecho(texto, tipo, itens, pags, paginas_pdf, evidencia, rel, extras=()):
+    """O .md de um trecho, sem os invisíveis e com os traços do PDF (só no trecho nativo).
+    extras: páginas de outro trecho com linhas neste; entram só na busca do traço no meio da
+    linha, porque o de fim de linha casaria com a prosa do outro trecho."""
     linhas = limpar_linhas(texto.split("\n"), rel)
     paginas, _ = alinhar_linhas(linhas, itens, pags[0])
     if tipo == NATIVA and paginas_pdf:
         de_texto = linhas_de_texto(linhas)
         linhas = devolver_quebras(linhas, paginas, de_texto, pags, paginas_pdf, evidencia, rel)
-        linhas = devolver_tracos(linhas, paginas, de_texto, pags, paginas_pdf, rel)
+        linhas = devolver_tracos(linhas, paginas, de_texto,
+                                 list(pags) + [p for p in extras if p in paginas_pdf and p not in pags],
+                                 paginas_pdf, rel)
     for linha, pag in zip(linhas, paginas):
         for c in linha:
             if (unicodedata.category(c) in SUSPEITOS and c != "\t") or c == "\N{REPLACEMENT CHARACTER}":
@@ -498,7 +502,10 @@ def normalizar_caracteres(ctx, unidades, partes):
         if not arquivos_unidade(ctx, tipo, pags).md.exists():
             novas.append(texto)
             continue
+        # páginas de outro trecho cujas linhas vieram para este (tabela partida, juntada pela
+        # etapa das tabelas): o traço delas também é procurado lá
+        extras = (getattr(ctx, "paginas_extras", None) or {}).get((tipo, tuple(pags)), ())
         novas.append(normalizar_trecho(texto, tipo, itens_da_unidade(ctx, tipo, pags), pags,
-                                       paginas_pdf, evidencia, rel))
+                                       paginas_pdf, evidencia, rel, extras))
     imprimir_relatorio(rel, evidencia)
     return novas

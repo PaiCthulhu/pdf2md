@@ -15,14 +15,14 @@ o Docling deixou dentro da caixa de uma figura."""
 # nele. O que já está no .md, na mesma página, não entra de novo, nem linha por linha. Nada é
 # reconvertido: tudo sai do JSON salvo de cada trecho.
 
-import html
 import re
 from collections import Counter, defaultdict
 
 from ..util import resumir_intervalos
 from ..progresso import arquivos_unidade
 from .documento import (
-    CERCA_DE_CODIGO, MARCA_DE_LISTA, chave_texto, itens_da_unidade, alinhar_linhas,
+    CERCA_DE_CODIGO, MARCA_DE_LISTA, chave_texto, emendar, escapar_md, itens_da_unidade,
+    alinhar_linhas,
 )
 
 
@@ -32,16 +32,6 @@ FIM_DE_FRASE = re.compile(r"[.!?:][\"'’”)\]]*$")
 # "Each additional" + "Medium character..." sim; "Aura faint abjuration; CL 3rd" (estatística) não
 EMENDA_MIN_CARACTERES = 80
 LINHA_REPETIDA_MIN = 30           # linha da figura com chave deste tamanho que já está no .md da página sai
-
-
-def emendar(a, b):
-    """Junta dois pedaços do mesmo parágrafo como o Docling junta as linhas: o soft hyphen do
-    fim some, o hífen antes de minúscula também ("dun-" + "geon"); senão, com espaço."""
-    if a.endswith("\xad"):
-        return a[:-1] + b
-    if a.endswith("-") and a[-2:-1].isalpha() and b[:1].islower():
-        return a[:-1] + b
-    return f"{a} {b}"
 
 
 def paragrafos_do_bloco(linhas):
@@ -63,11 +53,6 @@ def paragrafos_do_bloco(linhas):
     if atual:
         paragrafos.append(atual)
     return paragrafos
-
-
-def escapar_md(texto):
-    """O mesmo escape que o Docling aplica ao texto do Markdown: "_" e as entidades & < >."""
-    return html.escape(re.sub(r"(?<!\\)_", r"\\_", texto), quote=False)
 
 
 def paragrafo_simples(linha):

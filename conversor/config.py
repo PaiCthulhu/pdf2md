@@ -49,6 +49,10 @@ RECUPERAR_TEXTO_DAS_FIGURAS = True
 # que o Docling trocou por "-" ou engoliu na quebra de linha, com o texto do PDF como prova
 # (conversor/montagem/caracteres.py)
 NORMALIZAR_CARACTERES = True
+# Refaz pelo texto do PDF as células que o Docling encheu errado, exporta mescla e cabeçalho de
+# várias linhas como no livro, converte em texto o bloco marcado como tabela e marca com ⚠️ a
+# tabela que precisa de revisão (conversor/montagem/tabelas.py)
+AJUSTAR_TABELAS = True
 # Links nas entradas da página de sumário do livro para os títulos do .md:
 # 0 = sem links · 1 = Obsidian ([[#Título|texto]]) · 2 = GitHub/VS Code ([texto](#titulo))
 # Muda em tempo de execução (main, testes): leia sempre como config.LINKS_NO_SUMARIO

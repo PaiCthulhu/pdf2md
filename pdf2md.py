@@ -15,6 +15,10 @@ Recursos
   - Figuras extraídas como PNG em <nome>_imagens/ e referenciadas no Markdown.
   - Prosa e títulos que o Docling deixa dentro da caixa de uma figura voltam ao
     lugar deles no Markdown (conversor/montagem/figuras.py).
+  - Tabelas como no livro: célula mesclada uma vez só, cabeçalho de várias linhas em
+    várias linhas, células refeitas pelo texto do PDF quando o Docling as encheu errado,
+    bloco de estatística marcado como tabela convertido em texto e alerta ⚠️ na tabela
+    que precisa de revisão (conversor/montagem/tabelas.py).
   - Sem os caracteres invisíveis da extração (soft hyphen, U+0008) e com os traços do
     PDF: travessão, e o hífen que o Docling engolia na quebra de linha
     (conversor/montagem/caracteres.py).
@@ -63,6 +67,16 @@ Ajustes em relação ao converter_gpu3.py original (23/10/2026, testados com doc
     ("mindaffecting", "Table 1311" no lugar de 13–11). Na montagem, os invisíveis saem e,
     nas páginas nativas, os traços voltam com o texto do PDF (pypdfium2) como prova:
     travessão "—", meia-risca e menos "-". Também só na montagem.
+  - Tabelas (AJUSTAR_TABELAS, 31/10/2026): o docling-core repetia o texto da célula
+    mesclada em cada coluna e achatava o cabeçalho de várias linhas com " - "; o
+    docling-parse não separa palavra na tabulação, e "Ability⇥Bonus" caía numa célula só;
+    a grade dos índices escorregava e juntava duas entradas numa célula; o layout marcava
+    bloco de estatística como tabela; uma figura partia a tabela em pedaços sem cabeçalho.
+    Na montagem, a tabela sai com a mescla uma vez só e o cabeçalho em várias linhas; nas
+    páginas nativas, as letras do PDF (pypdfium2) refazem só as células erradas, as linhas
+    do índice e o bloco, que vira texto; o título preso no cabeçalho sai antes da tabela; os
+    pedaços se juntam; e a tabela ambígua ganha um comentário ⚠️ logo depois dela. Também
+    só na montagem.
 """
 
 

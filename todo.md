@@ -18,7 +18,7 @@ Objetivo: melhorar o conversor para gerar uma base confiável para um vault dos 
 - As linhas do Markdown são referências da versão examinada e podem mudar após uma remontagem. Localizar também pelo texto citado.
 - Houve varredura textual do Markdown, CSV e JSONs e conferência visual de páginas selecionadas. Não houve revisão visual completa das 578 páginas nem auditoria dos demais livros.
 
-Ordem sugerida: figuras necessárias e o título perdido em figura (4 e 9), tabelas (6), rastreabilidade e alertas (8, em paralelo como suporte), depois limpeza recorrente (1, 2, 5 e 10).
+Ordem sugerida: figuras necessárias e o título perdido em figura (4 e 9), o que sobrou das tabelas (11), rastreabilidade e alertas (8, em paralelo como suporte), depois limpeza recorrente (1, 2, 5 e 10).
 
 ## 1. Espaços indevidos dentro de palavras e letras capitulares
 
@@ -162,43 +162,6 @@ Alguns campos de blocos de regras viraram subtítulos, enquanto campos equivalen
 - Verificar que duas magias ou dois itens consecutivos mantêm campos e subtítulos próprios, sem vazamento de conteúdo entre eles.
 - Remontar uma cópia do livro e conferir os links do sumário após alterar a hierarquia.
 
-## 6. Tabelas com cabeçalhos e células reconhecidos ou exportados incorretamente
-
-- [ ] Separar defeitos de exportação de defeitos de reconhecimento e sinalizar tabelas que exigem revisão.
-
-### O que rolou
-
-Algumas tabelas têm cabeçalhos misturados, tabulações, texto repetido de células mescladas ou conteúdo atribuído à coluna errada. O problema pode alterar a interpretação de regras e números, não apenas a aparência.
-
-### Por que rolou — evidências
-
-- Há 342 tabelas nos JSONs. Foram encontrados campos com tabulações em cinco delas; esse número não é uma contagem de todas as tabelas defeituosas.
-- A tabela `Ability Modifiers and Bonus Spells` aparece perto da linha 490 e corresponde à página física 18. Seu cabeçalho contém `Ability` e `Bonus` misturados, e a mensagem `Can't cast spells tied to this ability` foi fragmentada/repetida por várias células.
-- Em `00008-00018_nativa.json`, essa tabela tem 25 linhas e 12 colunas. O cabeçalho `Spells per Day (by Spell Level)` começa na coluna de índice 5 com span 7, embora visualmente cubra as dez colunas de níveis de magia. Há erro na estrutura intermediária, não apenas no Markdown.
-- A tabela do bardo, perto da linha 1119 e na página física 36, mistura `Will`, `Save`, `Spells` e `Special` no cabeçalho; a primeira linha inclui resíduos como `1 +1` e `Day -`.
-- `exportar_markdown()` delega a exportação ao Docling. Ainda é necessário separar, por tabela, o que nasceu no reconhecimento/casamento de células do que é limitação da representação de células mescladas em Markdown.
-
-### Sugestões de como resolver
-
-- Inspecionar `table_cells`, coordenadas, offsets, `row_span` e `col_span` antes de alterar a serialização.
-- Quando a estrutura estiver correta, exportar cabeçalhos em múltiplos níveis de maneira legível e consistente; avaliar HTML compatível com o destino ou achatamento conservador dos cabeçalhos.
-- Quando a estrutura estiver errada, emitir alerta e oferecer recorte da tabela ou comparação de uma nova extração. Não prometer reconstrução automática confiável.
-- Usar opções/modelos alternativos somente em amostras, comparando resultados com o PDF; preservar a configuração atual que evita células vazias em páginas escaneadas.
-
-### Sugestões do que não fazer
-
-- Não considerar uma tabela correta só porque as barras Markdown alinham e todas as linhas têm o mesmo número de colunas.
-- Não redistribuir números, preencher lacunas ou corrigir valores com base em regras lembradas de Pathfinder.
-- Não desligar indiscriminadamente `do_cell_matching`: há uma regressão documentada e um teste existente para células vazias em páginas escaneadas.
-- Não generalizar um ajuste específico do Core Rulebook para tabelas de toda a coleção sem controles de outros layouts.
-
-### Sugestões de como testar se resolveu
-
-- Criar referências conferidas visualmente para as tabelas das páginas 18 e 36; comparar cabeçalhos, associação entre valores e colunas, notas e linhas completas.
-- Incluir uma tabela simples já correta e outra escaneada, para detectar regressões.
-- Para mudanças na exportação, usar JSONs salvos sem GPU; para mudanças no reconhecimento, converter apenas as páginas necessárias em saída isolada.
-- Se a estrutura continuar ambígua, o teste deve exigir alerta de revisão, não uma tabela silenciosamente considerada aprovada.
-
 ## 8. Relatório de qualidade insuficiente e pouca rastreabilidade no Markdown
 
 - [ ] Acrescentar alertas de integridade e origem sem confundir confiança do modelo com fidelidade verificada.
@@ -211,7 +174,7 @@ O CSV atribui notas altas a páginas com defeitos reais e não informa qualidade
 
 - O CSV tem 343 páginas com `nota: excellent`, 201 com `good` e 34 com `fair`. Considerando `fair` em `nota` ou `pior`, como faz o relatório do script, são 204 páginas de atenção. São métricas diferentes.
 - A coluna `tabelas` está vazia nas 578 linhas. Isso significa informação indisponível na saída registrada, não aprovação das tabelas.
-- A página 18 recebeu `nota: excellent`, média 0,933 e `texto: 1.0`, apesar da tabela defeituosa descrita no item 6. A página 8 também recebeu `excellent`, embora o parágrafo contenha `T he`.
+- A página 18 recebeu `nota: excellent`, média 0,933 e `texto: 1.0`, apesar da tabela defeituosa que a etapa das tabelas veio a refazer (o antigo item 6). A página 8 também recebeu `excellent`, embora o parágrafo contenha `T he`.
 - `extrair_qualidade()` copia métricas do resultado do Docling, e `relatorio_qualidade()` organiza essas métricas e observações. Não há comparação sistemática entre conteúdo reconhecido e conteúdo efetivamente exportado.
 - `MARCAR_QUEBRA_DE_PAGINA` está desativado, como confirma o manifesto. O marcador opcional atual é apenas `<!-- page break -->`, sem número de origem. Os JSONs possuem páginas e caixas, mas essas informações não acompanham cada bloco do Markdown final.
 - `alinhar_linhas()` usa correspondência textual e atribui a linhas sem correspondência a última página conhecida. Isso é uma aproximação útil para títulos, mas exige cuidado antes de ser apresentada como origem exata de todo parágrafo.
@@ -312,6 +275,40 @@ A etapa dos caracteres e traços (`conversor/montagem/caracteres.py`, descrita n
 - Converter um livro escaneado, ou as 17 páginas escaneadas do Core, e contar as formas coladas antes e depois.
 - No Core, `subcategory` na pág. 114 e `Dexterity- and` na pág. 151; os outros 28 sem prova do Core e os 40 do Bestiary continuam certos.
 - `testes/teste_caracteres.py` continua verde, e a regressão só muda onde era esperado.
+
+## 11. Tabelas que ficaram só com alerta
+
+- [ ] Refazer a grade das colunas quando o Docling junta duas, e as linhas partidas que não chegam à deriva.
+
+### O que rolou
+
+A etapa das tabelas (`conversor/montagem/tabelas.py`, descrita no `CLAUDE.md` em "Tabelas") resolveu o item 6 nas páginas com texto digital. Ela exporta a mescla e o cabeçalho de várias linhas como no livro, refaz pelo texto do PDF as células com tabulação e as que vazaram para a vizinha, refaz as linhas dos índices, converte em texto os blocos de estatística, magia e item marcados como tabela, tira o título de dentro do cabeçalho e junta a tabela partida por figura. O que sobrou é o que ela só marca com o alerta `<!-- ⚠️ tabela para revisar ... -->`.
+
+### Por que rolou — evidências
+
+- O Docling junta duas colunas numa só, e a célula fica com dois valores lado a lado: `Spells 1st 2nd` e `— —` na pág. 63 do Core (Paladin), `2 1` (Skills e Feats) na pág. 53, e a pág. 130. Refazer só o texto das células não resolve, porque a grade dele tem uma coluna a menos.
+- Linha do PDF partida entre duas linhas da tabela, em poucos casos por tabela, sem chegar à deriva: págs. 115, 143, 159, 480 e 498-500 do Core e 323 do Bestiary.
+- A tabela com célula rica (tabela dentro de tabela, pág. 292 do Bestiary) não é refeita: a exportação dela não bate com a da etapa.
+- Página escaneada não tem prova no PDF: ali valem só a exportação e o alerta. Nos dois livros, nenhuma tabela caiu em página escaneada.
+- Não há controle de outro desenho de livro: as regras foram medidas no Core Rulebook, no Bestiary 1 e no PDF sintético.
+
+### Sugestões de como resolver
+
+- Grade das colunas: achar as colunas pelos vãos verticais entre os trechos do PDF no corpo da tabela e conferir com as do Docling. Dividir a coluna dele só quando o vão aparece em quase todas as linhas.
+- Linha partida: refazer pelas linhas do PDF só a faixa da tabela em volta da linha partida, com a mesma conferência das letras.
+- Testar as regras num livro de outra editora antes de afrouxar algum limite.
+
+### Sugestões do que não fazer
+
+- Não refazer a tabela inteira pelas linhas do PDF quando só uma linha está partida: a célula de várias linhas viraria várias linhas.
+- Não aceitar texto refeito sem a conferência das letras: sem ela, a palavra que a sobreposição deixa de fora some calada.
+- Não redistribuir números pelas regras do Pathfinder.
+
+### Sugestões de como testar se resolveu
+
+- Pág. 63 do Core: quatro colunas de "Spells per Day" (1st a 4th) e o `—` de cada uma na sua coluna, comparado com o recorte da página.
+- Págs. 115 e 143: as linhas que hoje recebem alerta saem inteiras, e o alerta some.
+- `testes/teste_tabelas.py` continua verde, e a regressão só muda onde era esperado.
 
 ## Orientações para executar os trabalhos depois
 
