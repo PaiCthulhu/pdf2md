@@ -29,7 +29,7 @@ Nos arquivos versionados, use caminho relativo à raiz do repositório ou um mar
 | `.env.exemplo` | modelo do `.env`: pastas de entrada e saída, modelos, figuras e links |
 | `pyproject.toml`, `uv.lock` | as dependências. O `uv sync` cria o `.venv\` |
 | `README.md` | manual de uso, que o GitHub mostra na página do repositório |
-| `todo.md` | diagnóstico dos defeitos da conversão e o que falta fazer |
+| `todo.md` | diagnóstico dos defeitos da conversão e o que falta fazer. Item finalizado sai da lista (ver "Ao editar o script") |
 | `docs\arquitetura.md` | por que a estrutura é esta: a entrada sem `python -m`, a entrada sem import no topo, o `documento.py` e como a separação em módulos foi conferida. Leia antes de reorganizar o código |
 | `testes\` | gerador de PDF sintético e testes de regressão (ver "Testes") |
 | `.venv\` | venv do uv, com torch, docling e easyocr. Fica fora do git |
@@ -620,3 +620,9 @@ Os outros testes:
   script num arquivo só: não reescreva o histórico.
 - Comportamento novo ou alterado precisa ser registrado na docstring do topo do `pdf2md.py` e no
   `README.md`.
+- **Item do `todo.md` finalizado sai da lista.** O `todo.md` guarda só o que falta fazer. Não
+  deixe o item marcado como feito: o histórico fica no git, e o funcionamento, aqui no
+  `CLAUDE.md`. Duas ressalvas:
+  - o que sobrou sem resolver não some junto com o item. Continua no `todo.md`, como item próprio
+    ou dentro de outro item;
+  - não renumere os itens que ficam: commits e anotações citam o número deles.

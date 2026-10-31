@@ -1,6 +1,8 @@
 # TODO — qualidade da conversão PDF → Markdown
 
-Diagnóstico registrado em 23/10/2026. O item 3 foi resolvido em 28/10/2026 (ver o status dele); os demais estão pendentes, e as soluções abaixo são sugestões, não mudanças já implementadas nem garantias de recuperação automática.
+Diagnóstico registrado em 23/10/2026. Os itens abaixo estão pendentes, e as soluções são sugestões, não mudanças já implementadas nem garantias de recuperação automática.
+
+Item finalizado sai da lista, e os que ficam não são renumerados (ver "Ao editar o script", no `CLAUDE.md`). Por isso a numeração tem lacunas: o item 3, texto descartado dentro de figuras, foi resolvido em 28/10/2026, e o que sobrou dele virou o item 9.
 
 Objetivo: melhorar o conversor para gerar uma base confiável para um vault dos livros de Pathfinder 1e do Will, evitando repetir trabalho manual em cada livro. A coleção tem 765 PDFs, incluindo fichas, mapas e materiais de terceiros; nem todos precisam do mesmo tratamento.
 
@@ -16,7 +18,7 @@ Objetivo: melhorar o conversor para gerar uma base confiável para um vault dos 
 - As linhas do Markdown são referências da versão examinada e podem mudar após uma remontagem. Localizar também pelo texto citado.
 - Houve varredura textual do Markdown, CSV e JSONs e conferência visual de páginas selecionadas. Não houve revisão visual completa das 578 páginas nem auditoria dos demais livros.
 
-Ordem sugerida: perda de texto e figuras necessárias (3 e 4), tabelas (6), rastreabilidade e alertas (8, em paralelo como suporte), depois limpeza recorrente (1, 2, 5 e 7).
+Ordem sugerida: figuras necessárias e o título perdido em figura (4 e 9), tabelas (6), rastreabilidade e alertas (8, em paralelo como suporte), depois limpeza recorrente (1, 2, 5 e 7).
 
 ## 1. Espaços indevidos dentro de palavras e letras capitulares
 
@@ -87,46 +89,6 @@ O logo do Pathfinder foi lido como texto e virou título. Também sobraram cabe�
 - Testar páginas pares e ímpares, aberturas de capítulos e páginas sem o logo.
 - Incluir controles como `Taking 10 and Taking 20`, títulos de tabelas e referências a Pathfinder no texto corrido.
 - Comparar a hierarquia e os links antes/depois: retirar um falso título não pode deslocar seções legítimas para pais errados.
-
-## 3. Texto legítimo descartado por estar dentro de blocos de figura
-
-- [x] Detectar e recuperar texto de regras englobado por figuras, preservando a ordem de leitura.
-
-### Status (28/10/2026)
-
-Resolvido na montagem, sem reconverter: etapa do texto de dentro das figuras, hoje no `conversor/montagem/figuras.py` (era a seção TEXTO DE DENTRO DAS FIGURAS do script), detalhes em `CLAUDE.md` ("Texto de dentro das figuras"). Os trechos das págs. 414, 416, 417 e 446 voltaram ao parágrafo e à ordem certos. A investigação achou mais um caso do mesmo defeito: títulos presos em figuras (o ícone ao lado do título virou figura). Cinco perícias não existiam no `.md`: Craft (Int), Heal (Wis), Intimidate (Cha), Perform (Cha) e Ride. Elas também voltaram. Regressão: `testes/teste_texto_das_figuras.py`. Ficou de fora o título que o Docling leu como texto comum dentro de figura ("Type" na pág. 417, "Drowning" na 446): ele se confunde com rótulo de arte e exige outro critério (estilo da fonte, por exemplo). O `_completo.md` em `<saída>/` só muda quando o livro for rodado de novo pelo `pdf2md.cmd` (~1 min, só remonta).
-
-### O que rolou
-
-Partes de parágrafos desapareceram do Markdown, embora tenham sido reconhecidas e estejam presentes nos JSONs intermediários.
-
-### Por que rolou — evidências
-
-- Na página física 414, o trecho iniciado por `not built-in but usually run through two rings, one on` e suas linhas seguintes está ausente do Markdown. É continuação do parágrafo sobre fechaduras, perto da linha 24915.
-- Na página física 416, o parágrafo iniciado por `Mushrooms, puff balls, yeasts, mildew, and other` também está ausente, após os parágrafos da seção `Slimes, Molds, and Fungi`, perto da linha 24969.
-- Em `00410-00441_nativa.json`, esses textos têm `parent` igual a `#/pictures/2` e `#/pictures/3`, respectivamente. As páginas relativas são 5 e 7.
-- A conferência visual mostra que as caixas das figuras englobaram também linhas de texto acima das ilustrações. O erro de segmentação é anterior ao Markdown; os caracteres foram reconhecidos, mas ficaram subordinados às figuras.
-- `exportar_markdown()` delega a exportação ao Docling. Na saída examinada, esses filhos das figuras não foram incluídos no texto. `itens_do_trecho()` também não percorre filhos de figuras ao alinhar títulos; isso é um limite adicional da montagem, não a causa inicial da omissão na exportação.
-
-### Sugestões de como resolver
-
-- Auditar textos subordinados a figuras e distinguir prosa de regras, legendas e rótulos internos da ilustração.
-- Recuperar os trechos comprovadamente textuais, utilizando coordenadas, coluna e continuidade com os parágrafos vizinhos.
-- Detectar duplicação antes de reinserir: outro caminho de exportação pode já ter incluído o mesmo trecho.
-- Quando a classificação for ambígua, emitir alerta com página e recorte visual, em vez de descartar silenciosamente.
-
-### Sugestões do que não fazer
-
-- Não concatenar todos os textos de todas as imagens ao fim da página: isso mistura colunas, rótulos e regras.
-- Não tratar presença no JSON como prova de presença no Markdown.
-- Não limitar a verificação à quantidade de páginas processadas; uma página pode constar como concluída e perder um parágrafo.
-
-### Sugestões de como testar se resolveu
-
-- Usar os trechos completos das páginas 414 e 416 como regressão, com conteúdo e ordem conferidos no PDF.
-- Exigir que cada trecho recuperado apareça uma única vez, no ponto correto do parágrafo ou seção.
-- Incluir uma figura com rótulos internos que não devem virar parágrafo de regras.
-- Validar com figuras habilitadas e desabilitadas; o texto de regras deve continuar disponível em ambos os modos.
 
 ## 4. Ausência de diagramas e outras figuras necessárias às regras
 
@@ -312,6 +274,45 @@ O CSV atribui notas altas a páginas com defeitos reais e não informa qualidade
 - Verificar separadamente métrica ausente, métrica numérica válida e falha real, inclusive na leitura/exportação do CSV.
 - Abrir os links de origem para páginas conhecidas e conferir limites de trechos e páginas relativas. Repetir após dividir uma amostra em notas do vault.
 - Reexecutar o acabamento em cópias e confirmar que há um comportamento explícito para correções manuais: preservação, reaplicação ou detecção de conflito, sem sobrescrita silenciosa.
+
+## 9. Título lido como texto comum dentro de figura
+
+- [ ] Recuperar o título que o Docling deixou como texto comum dentro de uma figura, sem trazer junto os rótulos da arte.
+
+### O que rolou
+
+A etapa do texto de dentro das figuras (`conversor/montagem/figuras.py`, descrita no `CLAUDE.md` em "Texto de dentro das figuras") devolve ao `.md` a prosa e os títulos que o Docling deixou dentro de figuras. É o que sobrou do item 3. Fica de fora o título que o Docling marcou como texto comum: ele é curto demais para passar como prosa e se confunde com um rótulo da arte. No Core Rulebook, somem os títulos "Type" (pág. 417) e "Drowning" (pág. 446), e o parágrafo de baixo fica sob o título anterior.
+
+### Por que rolou — evidências
+
+- Em `00410-00441_nativa.json`, "Type" é `texts/143`, com `label: text` e `parent` igual a `#/pictures/5` (página relativa 8, física 417), em x=312–334 e y=348–359. A mesma figura tem mais dez filhos de texto: o número de página `416` e as nove linhas de prosa do Green Slime e do Phosphorescent Fungus, que a etapa já recupera.
+- Em `00442-00446_nativa.json`, "Drowning" é `texts/96`, com `label: text` e `parent` igual a `#/pictures/2` (página relativa 5, física 446), em x=312–361 e y=360–371. O outro filho é a linha "Medium character or significant fire source...", que a etapa já recupera e emenda.
+- No `_completo.md` (remontagem de 28/10/2026), falta o título antes de `A trap can be either mechanical or magical in nature.` (linha 25017, sob `### Elements of a Trap`) e antes de `Any character can hold her breath...` (linha 26490, sob `### Water Dangers`).
+- A etapa só traz texto comum como prosa: pelo menos uma linha com `PROSA_MIN_CARACTERES` e `PROSA_MIN_PALAVRAS`. "Type" tem 4 caracteres e "Drowning", 8; o maior rótulo de arte do livro tem 29.
+- Os dois têm marcador de nível 3 no PDF, na própria página: Traps > Elements of a Trap > Type e Water Dangers > Drowning. A etapa dos títulos só insere marcador sem título no texto até `INSERIR_ATE_NIVEL` (1, no `conversor/montagem/titulos.py`), então eles também não entram por esse caminho.
+- Os outros limites da etapa (figura dentro de figura, continuação no topo da página seguinte, título recuperado com o texto do PDF e não com o nome do marcador) estão no `CLAUDE.md`, em "O que ainda falha".
+- Para o item 8, estes dois títulos são exemplos de texto reconhecido e ausente da exportação. Os trechos das págs. 414 e 416, citados lá, já voltam ao `.md`.
+
+### Sugestões de como resolver
+
+- Usar o marcador como sinal: um filho de figura cujo texto casa com o nome de um marcador da mesma página, pelo critério da etapa dos títulos, é título. Os dois casos conhecidos se resolvem assim.
+- Sem marcador, usar o estilo da fonte lido do PDF (tamanho, fonte e peso), como a etapa dos títulos já faz com `ESTILO_MIN_TITULOS`: texto curto no estilo dos títulos vizinhos é título; no estilo dos rótulos da arte, não.
+- Somar a posição: o título fica na mesma coluna, logo acima da primeira linha do parágrafo que ele abre (`linha_logo_abaixo`).
+- O título recuperado entra como `##`, e o nível vem depois, na etapa dos títulos, como já acontece com os títulos recuperados hoje.
+
+### Sugestões do que não fazer
+
+- Não trazer todo texto curto de dentro de figura: rótulo de arte, número de página (o `416` da pág. 417) e legenda continuam de fora.
+- Não baixar `PROSA_MIN_CARACTERES` nem `PROSA_MIN_PALAVRAS` para pegar estes casos: os dois existem para separar prosa de rótulo.
+- Não subir `INSERIR_ATE_NIVEL` só por estes dois títulos sem medir o efeito no livro inteiro: a posição do título inserido é estimada, e cada nível a mais insere muito mais títulos.
+
+### Sugestões de como testar se resolveu
+
+- No Core Rulebook, `#### Type` antes de "A trap can be either mechanical or magical in nature." e `#### Drowning` antes de "Any character can hold her breath...".
+- As págs. 417 e 446 estão na amostra da regressão e no `testes/teste_texto_das_figuras.py`, que já confere as duas páginas: acrescentar os títulos ali.
+- Controles: os rótulos curtos de arte continuam de fora, e os 3 títulos de diagrama já presentes no texto ("Attacks of Opportunity", "Tactical Movement" e "Flanking") não entram de novo.
+- Rodar a etapa duas vezes não muda nada.
+- Conferir no Bestiary e em outro livro antes de generalizar o critério do estilo.
 
 ## Orientações para executar os trabalhos depois
 
