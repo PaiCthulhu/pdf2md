@@ -15,6 +15,9 @@ Recursos
   - Figuras extraídas como PNG em <nome>_imagens/ e referenciadas no Markdown.
   - Prosa e títulos que o Docling deixa dentro da caixa de uma figura voltam ao
     lugar deles no Markdown (conversor/montagem/figuras.py).
+  - Sem os caracteres invisíveis da extração (soft hyphen, U+0008) e com os traços do
+    PDF: travessão, e o hífen que o Docling engolia na quebra de linha
+    (conversor/montagem/caracteres.py).
   - Títulos no nível do sumário (marcadores) do PDF, quando houver: capítulo "#",
     seção "##", e assim por diante (conversor/montagem/titulos.py).
   - Links nas entradas da página de sumário do livro para os títulos do .md, com
@@ -54,6 +57,12 @@ Ajustes em relação ao converter_gpu3.py original (23/10/2026, testados com doc
     de uma figura engloba fica como filha da figura no Docling e não ia para o Markdown (num
     livro de RPG sumiam parágrafos e títulos de perícia). Na montagem, a prosa e os títulos
     voltam ao lugar deles, a partir do JSON salvo. Também só na montagem.
+  - Caracteres e traços (NORMALIZAR_CARACTERES, 31/10/2026): o leitor do Docling deixava no
+    texto o soft hyphen e o U+0008 do InDesign, invisíveis no PDF, trocava travessão e
+    meia-risca por "-" e, na quebra de linha, engolia o traço e colava as palavras
+    ("mindaffecting", "Table 1311" no lugar de 13–11). Na montagem, os invisíveis saem e,
+    nas páginas nativas, os traços voltam com o texto do PDF (pypdfium2) como prova:
+    travessão "—", meia-risca e menos "-". Também só na montagem.
 """
 
 

@@ -67,6 +67,12 @@ Detalhes no topo do `pdf2md.py`. Em resumo:
 - todo título saía `##` → se o PDF tem marcadores (o sumário do painel
   lateral do leitor), os títulos seguem o nível deles: capítulo `#`, seção
   `##`... Rodar de novo um PDF já convertido só remonta o .md (1 minuto).
+- caracteres invisíveis no .md (soft hyphen e o U+0008 do InDesign, que
+  atrapalhavam busca e links), travessão trocado por `-` (`DR 10/-`) e traço
+  engolido na quebra de linha (`mindaffecting`, `Table 1311` no lugar de
+  `13–11`) → os invisíveis saem e, nas páginas com texto digital, os traços
+  voltam pelo texto do PDF: travessão `—`, meia-risca e sinal de menos `-`
+  (conta: `1d4-1`). Também só na montagem.
 - sumário do livro sem links → cada entrada da página de sumário vira link
   para o título. Variável `PDF2MD_LINKS_SUMARIO`, no `.env`: 0 = sem links
   (padrão do script), 1 = Obsidian, 2 = GitHub/VS Code.
@@ -87,6 +93,10 @@ Detalhes no topo do `pdf2md.py`. Em resumo:
   Mudar essa constante faz um PDF já convertido recomeçar do zero.
 - Ligar ou desligar as figuras (`--com-figuras`, `--sem-figuras` ou
   `PDF2MD_FIGURAS`) faz um PDF já convertido recomeçar do zero.
+- Página escaneada não tem traço consertado: sem camada de texto, não há prova
+  de qual era o sinal, e o hífen de fim de linha fica colado como o OCR leu.
+  Na página nativa, a hifenização sem prova no livro segue a tendência dele e
+  aparece num aviso ⚠️ na montagem, para conferir.
 - PDF sem marcadores continua com todos os títulos em `##`. Com marcadores,
   ainda sobram títulos falsos (cabeçalho de página, logo) e, quando o nome
   da seção só existe na arte, o título inserido pode cair algumas linhas

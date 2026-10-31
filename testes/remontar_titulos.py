@@ -1,8 +1,8 @@
-"""Remonta o Markdown de um PDF já convertido com o texto de dentro das figuras, os níveis dos
-títulos e os links do sumário, sem GPU.
+"""Remonta o Markdown de um PDF já convertido com o texto de dentro das figuras, os caracteres e
+traços, os níveis dos títulos e os links do sumário, sem GPU.
 
-Serve para iterar nas seções TEXTO DE DENTRO DAS FIGURAS, NÍVEIS DOS TÍTULOS e LINKS NO
-SUMÁRIO do pacote conversor/ sem rodar o conversor (que sobe o Docling na GPU mesmo sem ter
+Serve para iterar nas etapas da montagem (conversor/montagem/: figuras, caracteres, títulos e
+sumário) sem rodar o conversor (que sobe o Docling na GPU mesmo sem ter
 nada para converter). Só lê o PDF e a pasta _docling; grava apenas o .md de saída. Os links
 seguem PDF2MD_LINKS_SUMARIO (0, 1, 2). O teste_regressao.py usa a função remontar.
 
@@ -18,7 +18,8 @@ def remontar(caminho_pdf, pasta_cache):
     """Texto do .md final, montado como em processar_pdf, a partir do progresso salvo.
     A pasta do script já tem de estar no sys.path."""
     import pypdfium2 as pdfium
-    from conversor.config import RECUPERAR_TEXTO_DAS_FIGURAS
+    from conversor.config import RECUPERAR_TEXTO_DAS_FIGURAS, NORMALIZAR_CARACTERES
+    from conversor.montagem.caracteres import normalizar_caracteres
     from conversor.montagem.figuras import recuperar_texto_das_figuras
     from conversor.montagem.titulos import ajustar_titulos
     from conversor.paginas import classificar_pagina, montar_unidades
@@ -44,6 +45,8 @@ def remontar(caminho_pdf, pasta_cache):
 
     if RECUPERAR_TEXTO_DAS_FIGURAS:  # mesma ordem da montagem em processar_pdf
         partes = recuperar_texto_das_figuras(ctx, unidades, partes)
+    if NORMALIZAR_CARACTERES:
+        partes = normalizar_caracteres(ctx, unidades, partes)
     novas = ajustar_titulos(ctx, unidades, partes)
     return separador_md().join(novas) + "\n"
 
@@ -61,6 +64,6 @@ if __name__ == "__main__":
 
     inicio = time.time()
     texto = remontar(caminho_pdf, pasta_cache)
-    print(f"⏱️  Classificação, texto das figuras, títulos e links: {time.time() - inicio:.1f}s")
+    print(f"⏱️  Classificação, texto das figuras, caracteres, títulos e links: {time.time() - inicio:.1f}s")
     destino.write_text(texto, encoding="utf-8")
     print(f"📄 {destino}")

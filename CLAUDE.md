@@ -56,6 +56,7 @@ e os nomes delas ainda aparecem em alguns comentários do código:
 | `montagem\__init__.py` | só a docstring. A montagem gera o `.md` final a partir dos trechos salvos, sem reconverter nada |
 | `montagem\documento.py` | o que mais de uma etapa da montagem usa: ler o JSON salvo (`itens_do_trecho`, `itens_da_unidade`), alinhar com o `.md` (`alinhar_linhas`), os blocos de dentro das figuras, as chaves de texto e a comparação de nomes |
 | `montagem\figuras.py` | a etapa do texto de dentro das figuras (a antiga seção TEXTO DE DENTRO DAS FIGURAS) |
+| `montagem\caracteres.py` | a etapa dos caracteres invisíveis e dos traços, que lê o texto do PDF pelo pypdfium2 |
 | `montagem\titulos.py` | a etapa dos níveis dos títulos (a antiga seção NÍVEIS DOS TÍTULOS). O `ajustar_titulos` também chama a etapa dos links |
 | `montagem\sumario.py` | a etapa dos links no sumário (a antiga seção LINKS NO SUMÁRIO) |
 
@@ -185,17 +186,17 @@ Consequências:
   apagado: fica sobrando em `unidades\`, e tudo é convertido de novo.
 - Lote, threads, tempos limite, `TROCAR_LEITOR_APOS` e `ABORTAR_APOS_FALHAS_SEGUIDAS` não
   invalidam nada.
-- O texto de dentro das figuras (`RECUPERAR_TEXTO_DAS_FIGURAS`), os níveis dos títulos
-  (`NIVEIS_PELOS_MARCADORES`), os links no sumário (`LINKS_NO_SUMARIO`, `PDF2MD_LINKS_SUMARIO`) e
-  as constantes das três etapas, que ficam em `conversor\montagem\`, também não: eles só mexem na
-  montagem. Rodar de novo um PDF já convertido só remonta o `.md`.
-  No Core Rulebook, isso leva ~50 s.
+- O texto de dentro das figuras (`RECUPERAR_TEXTO_DAS_FIGURAS`), os caracteres e traços
+  (`NORMALIZAR_CARACTERES`), os níveis dos títulos (`NIVEIS_PELOS_MARCADORES`), os links no
+  sumário (`LINKS_NO_SUMARIO`, `PDF2MD_LINKS_SUMARIO`) e as constantes das quatro etapas, que
+  ficam em `conversor\montagem\`, também não: eles só mexem na montagem. Rodar de novo um PDF já
+  convertido só remonta o `.md`. No Core Rulebook, isso leva ~70 s.
 
 ## Como o script funciona
 
 Os módulos citados aqui ficam em `conversor\`. As constantes em maiúsculas ficam no `config.py`,
 inclusive as que ligam as etapas da montagem (`RECUPERAR_TEXTO_DAS_FIGURAS`,
-`NIVEIS_PELOS_MARCADORES`, `LINKS_NO_SUMARIO`). As que só a montagem usa ficam no módulo da etapa,
+`NORMALIZAR_CARACTERES`, `NIVEIS_PELOS_MARCADORES`, `LINKS_NO_SUMARIO`). As que só a montagem usa ficam no módulo da etapa,
 como cada parte abaixo indica.
 
 Para cada PDF, `processar_pdf()` (`processamento.py`) segue quatro etapas:
@@ -212,10 +213,11 @@ Para cada PDF, `processar_pdf()` (`processamento.py`) segue quatro etapas:
 4. **Monta** o Markdown final juntando os `.md` dos trechos na ordem e gera o CSV de qualidade
    (`relatorio_qualidade`, no `qualidade.py`). Antes de gravar, `recuperar_texto_das_figuras`
    (`montagem\figuras.py`) devolve ao `.md` a prosa e os títulos que o Docling deixou dentro de
-   figuras. Depois, `ajustar_titulos` (`montagem\titulos.py`) ajusta os níveis dos títulos, se o
-   PDF tem marcadores, e põe os links no sumário do livro (`montagem\sumario.py`), se
-   `LINKS_NO_SUMARIO` estiver ligado. Ver "Texto de dentro das figuras", "Níveis dos títulos" e
-   "Links no sumário" abaixo.
+   figuras. Em seguida, `normalizar_caracteres` (`montagem\caracteres.py`) tira os caracteres
+   invisíveis e devolve os traços do PDF. Depois, `ajustar_titulos` (`montagem\titulos.py`)
+   ajusta os níveis dos títulos, se o PDF tem marcadores, e põe os links no sumário do livro
+   (`montagem\sumario.py`), se `LINKS_NO_SUMARIO` estiver ligado. Ver "Texto de dentro das
+   figuras", "Caracteres e traços", "Níveis dos títulos" e "Links no sumário" abaixo.
 
 **Isolamento.** Todo o código que usa torch ou Docling fica no `processo_docling.py`, na classe
 `_Docling`, que só é criada dentro do processo filho (`_processo_docling`). O processo pai
@@ -338,6 +340,95 @@ títulos, que ficam no `montagem\documento.py`: `linha_logo_abaixo`, `PROSA_MIN_
   - em página escaneada, um OCR de mapa ou folheto da arte com linha longa entraria como prosa.
     No Core Rulebook, nenhum caso.
 
+**Caracteres e traços** (`normalizar_caracteres`, no `montagem\caracteres.py`, no processo pai,
+depois do texto das figuras e antes dos títulos). O leitor padrão do Docling (docling-parse) lê
+o PDF glifo a glifo e deixa no texto o que o InDesign pôs lá sem aparecer na página. O pypdfium2,
+que já está na montagem, lê o mesmo texto sem esses resíduos e com o traço certo: por isso ele
+serve de prova. Os nomes abaixo ficam no `caracteres.py`.
+- **Por que nessa posição**: a etapa das figuras acha o ponto de corte pelo texto cru do JSON e
+  precisa do `.md` sem mudança. Os títulos e os links precisam do texto limpo, senão o destino do
+  link leva o caractere invisível. A etapa não muda nenhuma letra nem número, e as chaves de
+  comparação (`chave_texto`) só usam letras e números: o alinhamento com o JSON não muda.
+- **Invisíveis** (`limpar_linhas`, sem o PDF, em todo trecho):
+  - soft hyphen (U+00AD), o hífen discricionário do InDesign. Nos livros da Paizo, vem depois da
+    1ª letra (`e<U+00AD>ffects`, `m<U+00AD>aterial`; a notação representa o caractere), para a
+    palavra não ser hifenizada, e às vezes encosta num travessão (`1/day<U+00AD>-summon`). Sai;
+  - U+0008, o tab de recuo à direita do InDesign, entre o nome e o "CR" do bloco de estatística
+    (`Pit Trap⌫CR 1`). Vira espaço, e a linha que só tinha ele some, com uma linha em branco. Na
+    tabela, a célula volta à largura que tinha (`realinhar`);
+  - U+200B, U+2060 e U+FEFF saem;
+  - outro caractere de controle, de formato, de uso privado ou sem atribuição, e o U+FFFD, fica
+    no texto e entra no aviso ⚠️, com as páginas. O tab fica: é assunto das tabelas (item 6 do
+    `todo.md`).
+- **A regra dos traços** (`saida_do_traco`): travessão é `—` (pontuação, e "nulo" em `DR 10/—`,
+  `Con —` e nas células das tabelas); meia-risca e sinal de menos são `-` (conta e intervalo:
+  `1d4-1`, `-2 size`, `19-20`), fora a meia-risca com espaço dos dois lados e letra antes e
+  depois, que é pontuação e fica `–` (`entre_palavras`). A regra segue a tipografia, não o
+  Pathfinder: nos dois livros medidos, todo travessão é pontuação ou "nulo", e toda meia-risca é
+  conta ou intervalo. A meia-risca que já está no `.md` segue a mesma regra, em qualquer trecho,
+  menos no começo da linha seguida de espaço ou do fim dela, onde `-` viraria item de lista ou
+  régua do Markdown (`-5` vira, `- ` não).
+- **O fluxo**: as duas buscas abaixo comparam o PDF e o `.md` só pelas letras e números, em
+  minúsculas e em sequência (`analisar_pagina_pdf`, `fluxo_das_linhas`). Espaço, pontuação,
+  barra de tabela e quebra de linha não contam, e entidade HTML do `.md` (`&#124;`) fica de fora.
+  Um traço é identificado pelas `CONTEXTO` letras e números de cada lado dele.
+- **Traço no meio da linha** (`devolver_tracos`, só nos trechos nativos): o docling-parse lê
+  travessão, meia-risca e hífen como `-` (no Core, só a largura do glifo muda: 8,5, 4,2 e 3,2 pt).
+  Cada `-` do `.md` vira o sinal do traço do PDF com o mesmo contexto dos dois lados, em
+  qualquer página do trecho, da mais perto da linha para a mais longe (`tipos_do_traco`,
+  `por_distancia`): a linha que não casou com item do JSON herda a página da linha de cima, às
+  vezes várias páginas atrás (nos apêndices do Bestiary, até 3). Se não achar, vale o contexto de
+  um lado só, mas só na página da linha: é o que pega a célula `—` de tabela cuja vizinha está em
+  outra ordem no PDF. Sem par, ou
+  com pares de sinais diferentes, fica `-`. Ficam de fora marcador de lista, separador de tabela,
+  código, fórmula, comentário, figura e o ` - ` com que o docling-core junta as linhas de um
+  cabeçalho de tabela (`SEPARADOR_DE_CABECALHO`: "Treasure per Encounter - Slow"), que não
+  existe no PDF.
+- **Traço que fechava a linha** (`devolver_quebras`, só nos trechos nativos): o Docling trata
+  todo `-` no fim de uma linha como hifenização, tira o sinal e cola as metades
+  (`mind-|affecting` vira `mindaffecting`, `encounter—|the` vira `encounterthe`, `13–|11` vira
+  `1311`). O pypdfium2 mostra o sinal que fechava a linha (`analisar_pagina_pdf`). A forma colada
+  é achada pelo contexto do traço no PDF, com nada entre as duas metades no `.md`
+  (`onde_colou`), e ganha o sinal de volta. A busca parte das páginas do trecho no PDF e procura
+  no `.md` do trecho inteiro, da página mais perto para a mais longe. Pelo contexto, e não pela
+  palavra, um `14` legítimo não recebe o `1–|4` de outro ponto da página. O contexto pode se
+  repetir no trecho: uma composta comum (`spell-like`), às vezes já com o hífen, ou um número
+  (`of 1–|4` e um `of 14` legítimo). Então ele cresce, até `CONTEXTO_MAX` de cada lado,
+  enquanto sobra mais de uma ocorrência. Se ainda sobram várias, a forma colada só vale se
+  nenhuma outra for a mesma passagem sem nada colado, que pode ser a quebra de verdade que o
+  Docling não colou. Quando o pypdfium2 marca o hífen como hifenização (U+FFFE, já sem a quebra
+  de linha), decide a prova do próprio livro (`decidir_hifenizacao`):
+  - a forma com hífen no meio de uma linha ou a forma junta, em outro ponto do livro: vence a que
+    aparece mais;
+  - sem nenhuma das duas, maiúscula depois (`Spell-Like`, `Two-Weapon`) dá hífen;
+  - sem prova, vale a tendência do livro (`evidencias_do_livro`): se, das hifenizações com prova,
+    pelo menos `COMPOSTAS_MIN_FRACAO` (e no mínimo `COMPOSTAS_MIN_CASOS`) são de palavra composta,
+    ganha hífen; senão, fica junta. As sem prova que mudaram, ou que ficaram juntas, entram no
+    aviso ⚠️, como ficaram.
+- **Página escaneada** não consulta o PDF: a camada de texto dela, se houver, é o OCR do scanner,
+  não o que está no `.md`.
+- **Resultado** (remontagem de 31/10/2026):
+  - Core Rulebook: 713 soft hyphens e 32 U+0008 tirados; 2.637 travessões no meio da linha e 163
+    traços de fim de linha devolvidos (45 travessões). 9 hifenizações ficaram juntas pela prova
+    (`num|ber`, `reli|gion`, `Long|sword`), e 30 sem prova ganharam hífen pela tendência (77 de
+    86 com prova são compostas). Dos 2.743 travessões do PDF, ~98% voltaram;
+  - Bestiary 1: 2 soft hyphens e 51 U+0008 tirados; 1.031 travessões e 125 traços de fim de linha
+    (28 travessões); 40 sem prova ganharam hífen (56 de 56). Dos 1.064 travessões, ~99,5%;
+  - conferido nos dois: tirando invisíveis, traços e espaços, o texto é idêntico ao de antes;
+    todo hífen novo entre duas palavras está no PDF; e cada travessão ou meia-risca novo tem, no
+    PDF, os mesmos caracteres em volta, fora 13 células de tabela e itens de lista cuja ordem o
+    Docling mudou. A conferência foi feita por scripts fora do repositório, sobre o `.md` inteiro.
+- **O que ainda falha**:
+  - hifenização de verdade, sem prova, num livro que tende a palavra composta ganha hífen: no
+    Core, `subcat-egory` (pág. 114);
+  - hífen suspenso no fim da linha (`Dexterity- and Strength-based`, pág. 151) sai
+    `Dexterity-and`: o pypdfium2 não mostra o espaço;
+  - ~2% dos travessões do Core ficam `-`: sem par no PDF (ordem de leitura diferente, tabela) ou
+    com pares de sinais diferentes (20 no Core);
+  - linha de tabela com parte dos `—` devolvidos e parte não (`| Strength | - | - | -2 | ... | — |`),
+    quando a ordem das células no `.md` difere da do PDF;
+  - página escaneada: travessão e hífen colado ficam como o OCR leu (item 10 do `todo.md`).
+
 **Níveis dos títulos** (`ajustar_titulos` e `aplicar_niveis`, no `montagem\titulos.py`, no
 processo pai). O Docling não dá nível: todo título sai `##`. O nível vem dos marcadores do PDF, o
 sumário do painel lateral do leitor. Os nomes abaixo ficam no `titulos.py`, menos os que outra
@@ -447,6 +538,7 @@ Na coluna "Onde", os módulos ficam em `conversor\`.
 | página faltando em `result.pages` vira erro | `_Docling.converter` (`processo_docling.py`) | com `PARTIAL_SUCCESS`, o Docling descartava páginas e elas sumiam do Markdown sem aviso |
 | `VERSAO_CACHE` passou de 2 para 3 | `config.py` | invalida o progresso feito com o script antigo |
 | texto de dentro das figuras volta ao `.md` | `montagem\figuras.py` (a antiga seção TEXTO DE DENTRO DAS FIGURAS), `itens_do_trecho` (`montagem\documento.py`), `processar_pdf` [3/3] (`processamento.py`) | o Docling deixa como filha da figura a linha que a caixa da arte engloba, e o Markdown não a exporta; no Core Rulebook sumiam parágrafos (págs. 414-417 e 446) e cinco títulos de perícia |
+| caracteres invisíveis saem e os traços voltam pelo texto do PDF | `montagem\caracteres.py`, `processar_pdf` [3/3] (`processamento.py`) | o soft hyphen e o U+0008 do InDesign ficavam no `.md` (713 e 32 no Core Rulebook) e atrapalhavam busca e destino de link; o docling-parse lê travessão como `-` (`DR 10/-`), e o Docling engolia o traço de fim de linha (`mindaffecting`, `Table 1311` no lugar de 13–11) |
 | títulos no nível dos marcadores do PDF | `montagem\titulos.py` (a antiga seção NÍVEIS DOS TÍTULOS), `processar_pdf` [3/3] (`processamento.py`) | o Docling marca todo título como `##`; no Core Rulebook eram 2.798, todos iguais |
 | links no sumário do livro (`PDF2MD_LINKS_SUMARIO`) | `montagem\sumario.py` (a antiga seção LINKS NO SUMÁRIO), `main` (`entrada.py`), `.env.exemplo` | o Will lê no Obsidian e queria navegar pelo sumário; o modo 2 serve ao GitHub/VS Code. Fica atrás de variável para não mudar a saída do João |
 | `PDF2MD_FIGURAS` e `--com-figuras` | `main` e `ler_argumentos` (`entrada.py`), `.env.exemplo` | no Core Rulebook saíram 445 PNG, a maioria de arte e de número de página. O Will quer sem figuras, e o João, com: por isso a constante continua `True` e o `.env` do Will desliga |
@@ -529,14 +621,14 @@ referência guardada em `<fixtures>`, fora do repositório (o caminho, cada um a
 `CLAUDE.local.md`).
 São duas bases, cada uma com o PDF e uma pasta `referencia\` no formato da saída do conversor:
 - `core_completo`: o Core Rulebook inteiro. A referência é a conversão de 23/10/2026, remontada
-  em 28/10/2026.
+  em 31/10/2026, com a etapa dos caracteres.
 - `core_amostra`: 33 páginas difíceis do livro, com os marcadores do livro que caem nelas. O
   `mapa.json` diz a página original e o motivo de cada página: capitular, palavra partida, tabela
   ruim, logo, texto dentro de figura, campo de magia, caractere de controle, escaneada de nota
   baixa, controles que não podem mudar.
 
 Os modos:
-- `montagem`, sem GPU, ~1 min: remonta as duas bases a partir do progresso salvo e compara o
+- `montagem`, sem GPU, ~1,5 min: remonta as duas bases a partir do progresso salvo e compara o
   `.md`. Rode **sempre** que mexer no script.
 - `conversao`, GPU, ~4 min: converte a amostra do zero e compara o `.md` e o CSV. Rode quando a
   mudança passa pelo Docling (opções em `criar_conversor`, processo filho, figuras, tabelas) ou
@@ -544,7 +636,8 @@ Os modos:
   na 3ª casa decimal: por isso o CSV é comparado com `TOLERANCIA_CSV` (0,01). O JSON não é
   comparado, porque muda a cada conversão (`binary_hash` e caixas de figura e tabela com
   variação de centésimos de ponto).
-  A referência da amostra é de 29/10/2026, no Python 3.12 com torch 2.11.0+cu128. A anterior,
+  A referência da amostra é a conversão de 29/10/2026, no Python 3.12 com torch 2.11.0+cu128,
+  com o `.md` remontado em 31/10/2026, com a etapa dos caracteres. A anterior,
   do Python 3.14 com torch 2.14.1+cu130, tinha um `<!-- image -->` a mais, no meio da tabela de
   Perception, e o Will aceitou a troca. A conversão leva ~250 s, menos a primeira depois de
   instalar o torch, que leva ~300 s.
@@ -578,7 +671,8 @@ raiz do repositório, onde fica o `pdf2md.py`:
 | Linha de comando vence | o mesmo PDF, com `PDF2MD_FIGURAS=0` e `--com-figuras` | figuras como na fumaça |
 | Marcadores | PDF `marcadores` com as três variáveis | linha "9 pelo marcador, 1 pelo estilo da fonte, 1 abaixo do anterior; 1 inserido(s)". No `.md`: `# Chapter 1 - Testing` antes do primeiro parágrafo, `## Ability Scores`, os seis atributos em `###` (Constitution inclusive), `# Chapter 2 - Gear`, `## Equipment`, `### Longsword` e `#### Construction`. A fumaça, sem marcadores, continua toda em `##` e sem a linha 🔖 |
 | Links no sumário | PDFs `sumario` e `sumario_sem_marcadores` pelo `pdf2md.cmd`, com `PDF2MD_LINKS_SUMARIO=1` no `.env` (modo 1); o modo 2 pela remontagem sem GPU, com `PDF2MD_LINKS_SUMARIO=2` | com marcadores, "4 de 5 entradas" nos dois modos: o 2º Strength vira `[[#Gear#Strength\|Strength]]` no modo 1 e `#strength-1` no 2. Sem marcadores, "3 de 5" no modo 1 (o 2º Strength fica sem link) e "4 de 5" no 2. "Missing Section" sempre sem link. Os PDFs `marcadores` e `figura` mostram "Página de sumário não encontrada" |
-| Remontagem sem GPU | `testes\remontar_titulos.py <pasta do script> <pdf> <pasta _docling> <md de saída>`, com `$PY -I -X utf8` | grava o `.md` remontado com o texto das figuras e os níveis, e mostra as mesmas linhas 🖼️, 🔖 e 🔗 da montagem. No Core Rulebook leva ~30 s e, com `PDF2MD_LINKS_SUMARIO=1`, sai idêntico ao `_completo.md` da remontagem pelo `pdf2md.cmd` |
+| Remontagem sem GPU | `testes\remontar_titulos.py <pasta do script> <pdf> <pasta _docling> <md de saída>`, com `$PY -I -X utf8` | grava o `.md` remontado com o texto das figuras, os caracteres e traços e os níveis, e mostra as mesmas linhas 🖼️, 🔤, 🔖 e 🔗 da montagem. No Core Rulebook leva ~70 s e, com `PDF2MD_LINKS_SUMARIO=1`, sai idêntico ao `_completo.md` da remontagem pelo `pdf2md.cmd` |
+| Caracteres e traços | `testes\teste_caracteres.py <pasta do script> [<pdf> <pasta _docling>]...`, com `$PY -I -X utf8`, sem GPU | "✅ Tudo certo" e código 0. O sintético confere soft hyphen, U+0008 em título, parágrafo e célula de tabela, meias-riscas, caractere desconhecido e controles (×, °, ½, acento, tab, hífens e notações). Com o texto de uma página no formato do pypdfium2, confere o travessão no meio da linha e na tabela, o traço de fim de linha, as saídas da hifenização e a tendência do livro, e os casos da revisão: número legítimo (`DC 14`, e um `14` com o mesmo contexto curto) e entidade HTML intocados, quebra de página sem linha atribuída, página distante no trecho, contexto repetido já com hífen, separador do cabeçalho de tabela, um lado só na página vizinha, U+0130 e meia-risca no começo da linha. Em todos, que rodar de novo não muda nada e que nenhuma letra ou número muda. Com o Core Rulebook e o Bestiary 1, confere os exemplos do TASK-435, os mesmos invariantes e os links do sumário; ~1min40 os dois |
 | Texto das figuras | `testes\teste_texto_das_figuras.py <pasta do script> [<pdf> <pasta _docling>]`, com `$PY -I -X utf8`, sem GPU | "✅ Tudo certo" e código 0. O sintético confere emenda, corte do parágrafo emendado entre colunas, título, escape de `&` e `_`, rótulo, legenda e número de fora, os dois modos de figura, que rodar de novo não muda nada e que trecho sem `.md` fica como está. Os cenários de layout conferem título de largura total, dois blocos no mesmo ponto, filhos fora de ordem, linha de estatística, hífen, `charspan` adiantado e lista. Com o Core Rulebook, confere as págs. 414, 416, 417 e 446, as cinco perícias e as magias em `###`; ~30 s |
 | Regressão | `testes\teste_regressao.py <pasta do script> <fixtures> <pasta de trabalho> [montagem\|conversao\|tudo] [--atualizar]`, com `$PY -I -X utf8`. A conversão precisa de `HF_HOME` e `EASYOCR_MODULE_PATH` no ambiente | "✅ Tudo igual à referência" e código 0. Diferença dá código 1, com o resumo e o caminho do diff |
 | Aborto | PDF `nativo6` com `HF_HOME` apontando para uma pasta vazia, `HF_HUB_OFFLINE=1` e `EASYOCR_MODULE_PATH` vazio | `LocalEntryNotFoundError`, reinício a cada erro, a mensagem "5 páginas seguidas falharam" e nenhum `.md` gravado; ~200 s; termina com código 0 (problema conhecido) |
@@ -611,8 +705,8 @@ Os outros testes:
     O comentário vai na mesma linha, ou acima dela quando precisar de explicação;
   - mensagens ao usuário com emoji;
   - `gravar_atomico` para tudo o que vai para a pasta de progresso.
-- Na montagem, os imports só vão de `figuras`, `titulos` e `sumario` para `documento`, e de
-  `titulos` para `sumario`. O que passar a servir a mais de uma etapa vai para o `documento.py`:
+- Na montagem, os imports só vão de `figuras`, `caracteres`, `titulos` e `sumario` para
+  `documento`, e de `titulos` para `sumario`. O que passar a servir a mais de uma etapa vai para o `documento.py`:
   assim não surge import circular.
 - O script aceita várias versões do docling, com `try/except ImportError`, `getattr` e `hasattr`.
   Mantenha esse padrão ao usar uma API nova.

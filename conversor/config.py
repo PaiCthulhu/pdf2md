@@ -45,6 +45,10 @@ NIVEIS_PELOS_MARCADORES = True    # títulos no nível do sumário (marcadores) 
 # Prosa e títulos do livro que o Docling deixou dentro da caixa de uma figura, e que por isso
 # sumiam do Markdown, voltam na montagem (seção TEXTO DE DENTRO DAS FIGURAS)
 RECUPERAR_TEXTO_DAS_FIGURAS = True
+# Tira do Markdown os caracteres invisíveis da extração (soft hyphen, \x08) e devolve os traços
+# que o Docling trocou por "-" ou engoliu na quebra de linha, com o texto do PDF como prova
+# (conversor/montagem/caracteres.py)
+NORMALIZAR_CARACTERES = True
 # Links nas entradas da página de sumário do livro para os títulos do .md:
 # 0 = sem links · 1 = Obsidian ([[#Título|texto]]) · 2 = GitHub/VS Code ([texto](#titulo))
 # Muda em tempo de execução (main, testes): leia sempre como config.LINKS_NO_SUMARIO

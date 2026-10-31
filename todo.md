@@ -2,7 +2,7 @@
 
 Diagnóstico registrado em 23/10/2026. Os itens abaixo estão pendentes, e as soluções são sugestões, não mudanças já implementadas nem garantias de recuperação automática.
 
-Item finalizado sai da lista, e os que ficam não são renumerados (ver "Ao editar o script", no `CLAUDE.md`). Por isso a numeração tem lacunas: o item 3, texto descartado dentro de figuras, foi resolvido em 28/10/2026, e o que sobrou dele virou o item 9.
+Item finalizado sai da lista, e os que ficam não são renumerados (ver "Ao editar o script", no `CLAUDE.md`). Por isso a numeração tem lacunas: o item 3, texto descartado dentro de figuras, foi resolvido em 28/10/2026, e o que sobrou dele virou o item 9; o item 7, caracteres invisíveis e resíduos de extração, foi resolvido em 31/10/2026, e o que sobrou dele virou o item 10.
 
 Objetivo: melhorar o conversor para gerar uma base confiável para um vault dos livros de Pathfinder 1e do Will, evitando repetir trabalho manual em cada livro. A coleção tem 765 PDFs, incluindo fichas, mapas e materiais de terceiros; nem todos precisam do mesmo tratamento.
 
@@ -18,7 +18,7 @@ Objetivo: melhorar o conversor para gerar uma base confiável para um vault dos 
 - As linhas do Markdown são referências da versão examinada e podem mudar após uma remontagem. Localizar também pelo texto citado.
 - Houve varredura textual do Markdown, CSV e JSONs e conferência visual de páginas selecionadas. Não houve revisão visual completa das 578 páginas nem auditoria dos demais livros.
 
-Ordem sugerida: figuras necessárias e o título perdido em figura (4 e 9), tabelas (6), rastreabilidade e alertas (8, em paralelo como suporte), depois limpeza recorrente (1, 2, 5 e 7).
+Ordem sugerida: figuras necessárias e o título perdido em figura (4 e 9), tabelas (6), rastreabilidade e alertas (8, em paralelo como suporte), depois limpeza recorrente (1, 2, 5 e 10).
 
 ## 1. Espaços indevidos dentro de palavras e letras capitulares
 
@@ -199,41 +199,6 @@ Algumas tabelas têm cabeçalhos misturados, tabulações, texto repetido de cé
 - Para mudanças na exportação, usar JSONs salvos sem GPU; para mudanças no reconhecimento, converter apenas as páginas necessárias em saída isolada.
 - Se a estrutura continuar ambígua, o teste deve exigir alerta de revisão, não uma tabela silenciosamente considerada aprovada.
 
-## 7. Caracteres invisíveis e resíduos de extração
-
-- [ ] Normalizar caracteres sem função editorial, preservando sinais e notações de regras.
-
-### O que rolou
-
-O arquivo contém caracteres invisíveis dentro de palavras e caracteres de controle que podem prejudicar busca, comparação, renderização e nomes de destinos.
-
-### Por que rolou — evidências
-
-- O Markdown contém 713 ocorrências de soft hyphen (`U+00AD`) e 32 de backspace (`U+0008`).
-- Há soft hyphens em palavras como `g<U+00AD>reater`, `a<U+00AD>ssuming` e `e<U+00AD>ffects`. A notação entre sinais de menor/maior aqui representa o caractere invisível, não texto literal do livro.
-- A linha 25251 contém `Electricity Arc Trap<U+0008> CR 4`.
-- O fluxo observado exporta o texto do Docling e monta o arquivo final sem uma etapa explícita dedicada a esses resíduos. A origem interna exata de cada caractere ainda não foi isolada; a presença no arquivo e a ausência desse tratamento são verificáveis.
-
-### Sugestões de como resolver
-
-- Definir uma política explícita por caractere: remover soft hyphens sem função visível e tratar controles preservando a separação entre palavras.
-- Fazer a limpeza antes de gerar chaves de comparação, títulos e links, mantendo consistência entre essas etapas.
-- Diferenciar soft hyphen, hífen visível, travessão e sinal de menos; uma política única para todos seria incorreta.
-- Registrar contagens antes/depois e encaminhar caracteres desconhecidos para diagnóstico, sem removê-los silenciosamente.
-
-### Sugestões do que não fazer
-
-- Não converter todo o livro para ASCII nem apagar todo caractere não ASCII.
-- Não aplicar uma normalização ampla sem verificar frações, `×`, graus, sinais e unidades.
-- Não remover hífens legítimos de termos e notações como `half-orc`, `1d6-1`, `DR 10/-` ou distâncias.
-
-### Sugestões de como testar se resolveu
-
-- Verificar que os exemplos citados deixam de conter os caracteres invisíveis e continuam com as palavras e separações corretas.
-- Incluir controles com `×`, `°`, frações, acentos, hífens legítimos, números negativos, dados e notação de redução de dano.
-- Conferir busca por palavras antes quebradas e consistência dos links de títulos afetados.
-- Exigir idempotência e confirmar que a limpeza não alterou números ou sinais das regras.
-
 ## 8. Relatório de qualidade insuficiente e pouca rastreabilidade no Markdown
 
 - [ ] Acrescentar alertas de integridade e origem sem confundir confiança do modelo com fidelidade verificada.
@@ -313,6 +278,40 @@ A etapa do texto de dentro das figuras (`conversor/montagem/figuras.py`, descrit
 - Controles: os rótulos curtos de arte continuam de fora, e os 3 títulos de diagrama já presentes no texto ("Attacks of Opportunity", "Tactical Movement" e "Flanking") não entram de novo.
 - Rodar a etapa duas vezes não muda nada.
 - Conferir no Bestiary e em outro livro antes de generalizar o critério do estilo.
+
+## 10. Traços em página escaneada e hifenização sem prova
+
+- [ ] Devolver os traços também onde o PDF não tem camada de texto e decidir melhor a hifenização sem prova.
+
+### O que rolou
+
+A etapa dos caracteres e traços (`conversor/montagem/caracteres.py`, descrita no `CLAUDE.md` em "Caracteres e traços") resolveu o item 7 nas páginas com texto digital. Ela tira o soft hyphen e o U+0008 e, com o texto do PDF lido pelo pypdfium2 como prova, devolve o travessão que o leitor do Docling troca por `-` e o traço que ele engole na quebra de linha (`mindaffecting`, `Table 1311`). É o que sobrou do item 7: o que não tem prova no PDF.
+
+### Por que rolou — evidências
+
+- Página escaneada não consulta o PDF: a camada de texto dela, se houver, é o OCR do scanner. O Docling junta as linhas do OCR com a mesma regra das nativas, então `mind-` + `affecting` também vira `mindaffecting`, e o travessão sai como o EasyOCR leu. São 17 páginas escaneadas no Core Rulebook e 2 no Bestiary 1.
+- Hifenização sem prova: o pypdfium2 marca o hífen do fim da linha como hifenização (U+FFFE), e nem a forma com hífen nem a junta aparecem em outro ponto do livro. Ela segue a tendência do livro: no Core, 77 de 86 casos com prova são palavras compostas, então os 30 sem prova ganharam hífen, e um deles é hifenização de verdade, `subcat-egory` (pág. 114). No Bestiary, os 40 sem prova são todos palavras compostas.
+- Hífen suspenso no fim da linha (`Dexterity- and Strength-based`, pág. 151 do Core) sai `Dexterity-and`: o pypdfium2 não mostra o espaço depois do hífen.
+- Cerca de 2% dos travessões do PDF continuam `-` no `.md`: o `-` não tem par com as mesmas letras e números em volta (ordem de leitura diferente, tabela) ou tem pares de sinais diferentes (20 no Core).
+
+### Sugestões de como resolver
+
+- Página escaneada: usar a prova do próprio livro, como na hifenização sem prova. A forma colada que não existe como palavra, e cuja forma com hífen aparece em outro ponto, ganha o hífen.
+- Hifenização sem prova: somar à tendência as metades da palavra. Numa palavra composta, elas costumam existir sozinhas no livro (`hip` e `deep`); numa palavra partida, não (`subcat` e `egory`).
+- Hífen suspenso: reconhecer o padrão da frase (`X- and Y-based`, `X- or Y-`).
+- Travessão sem par: em tabela, usar a posição da célula ou um contexto maior.
+
+### Sugestões do que não fazer
+
+- Não aplicar a prova do livro em página escaneada sem medir antes: palavra com letra errada pelo OCR não acha prova e cai na tendência.
+- Não trocar todo `-` por `—` em página escaneada: no OCR, travessão e hífen se confundem.
+- Não baixar `COMPOSTAS_MIN_FRACAO` para pegar mais casos: num livro que hifeniza de verdade, as palavras partidas ganhariam hífen.
+
+### Sugestões de como testar se resolveu
+
+- Converter um livro escaneado, ou as 17 páginas escaneadas do Core, e contar as formas coladas antes e depois.
+- No Core, `subcategory` na pág. 114 e `Dexterity- and` na pág. 151; os outros 28 sem prova do Core e os 40 do Bestiary continuam certos.
+- `testes/teste_caracteres.py` continua verde, e a regressão só muda onde era esperado.
 
 ## Orientações para executar os trabalhos depois
 
