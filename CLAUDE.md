@@ -54,9 +54,9 @@ e os nomes delas ainda aparecem em alguns comentários do código:
 | `processamento.py` | `processar_pdf`, com as quatro etapas de um PDF, e `perguntar_modo` |
 | `entrada.py` | `main`, `ler_argumentos`, `ler_variavel` e a fila de PDFs |
 | `montagem\__init__.py` | só a docstring. A montagem gera o `.md` final a partir dos trechos salvos, sem reconverter nada |
-| `montagem\documento.py` | o que mais de uma etapa da montagem usa: ler o JSON salvo (`itens_do_trecho`, `itens_da_unidade`), alinhar com o `.md` (`alinhar_linhas`), os blocos de dentro das figuras, as chaves de texto, a emenda e o escape do texto (`emendar`, `escapar_md`) e a comparação de nomes |
+| `montagem\documento.py` | o que mais de uma etapa da montagem usa: ler o JSON salvo (`itens_do_trecho`, `itens_da_unidade`, com o texto da célula rica em `texto_da_celula_rica`), alinhar com o `.md` (`alinhar_linhas`), os blocos de dentro das figuras, as chaves de texto, a emenda e o escape do texto (`emendar`, `escapar_md`) e a comparação de nomes |
 | `montagem\figuras.py` | a etapa do texto de dentro das figuras (a antiga seção TEXTO DE DENTRO DAS FIGURAS) |
-| `montagem\tabelas.py` | a etapa das tabelas: exportação como no livro, células refeitas pelas letras do PDF (pypdfium2), deriva, bloco que vira texto, título do cabeçalho, tabela partida e alertas |
+| `montagem\tabelas.py` | a etapa das tabelas: exportação como no livro, células refeitas pelas letras do PDF (pypdfium2), colunas juntadas, linha partida, deriva, célula rica, bloco que vira texto, título do cabeçalho, tabela partida e alertas |
 | `montagem\caracteres.py` | a etapa dos caracteres invisíveis e dos traços, que lê o texto do PDF pelo pypdfium2 |
 | `montagem\titulos.py` | a etapa dos níveis dos títulos (a antiga seção NÍVEIS DOS TÍTULOS). O `ajustar_titulos` também chama a etapa dos links |
 | `montagem\sumario.py` | a etapa dos links no sumário (a antiga seção LINKS NO SUMÁRIO) |
@@ -216,12 +216,13 @@ Para cada PDF, `processar_pdf()` (`processamento.py`) segue quatro etapas:
    (`relatorio_qualidade`, no `qualidade.py`). Antes de gravar, `recuperar_texto_das_figuras`
    (`montagem\figuras.py`) devolve ao `.md` a prosa e os títulos que o Docling deixou dentro de
    figuras. Em seguida, `ajustar_tabelas` (`montagem\tabelas.py`) refaz as tabelas: exportação
-   como no livro, células erradas pelo texto do PDF, bloco que não é tabela em texto e alerta na
-   tabela ambígua. Depois, `normalizar_caracteres` (`montagem\caracteres.py`) tira os caracteres
-   invisíveis e devolve os traços do PDF. Por fim, `ajustar_titulos` (`montagem\titulos.py`)
-   ajusta os níveis dos títulos, se o PDF tem marcadores, e põe os links no sumário do livro
-   (`montagem\sumario.py`), se `LINKS_NO_SUMARIO` estiver ligado. Ver "Texto de dentro das
-   figuras", "Tabelas", "Caracteres e traços", "Níveis dos títulos" e "Links no sumário" abaixo.
+   como no livro, células, colunas e linhas erradas pelo texto do PDF, bloco que não é tabela em
+   texto e alerta na tabela ambígua. Depois, `normalizar_caracteres` (`montagem\caracteres.py`)
+   tira os caracteres invisíveis e devolve os traços do PDF. Por fim, `ajustar_titulos`
+   (`montagem\titulos.py`) ajusta os níveis dos títulos, se o PDF tem marcadores, e põe os links
+   no sumário do livro (`montagem\sumario.py`), se `LINKS_NO_SUMARIO` estiver ligado. Ver "Texto
+   de dentro das figuras", "Tabelas", "Caracteres e traços", "Níveis dos títulos" e "Links no
+   sumário" abaixo.
 
 **Isolamento.** Todo o código que usa torch ou Docling fica no `processo_docling.py`, na classe
 `_Docling`, que só é criada dentro do processo filho (`_processo_docling`). O processo pai
@@ -355,8 +356,14 @@ PDF pelo pypdfium2, com a posição de cada uma. Os nomes abaixo ficam no `tabel
   do item.
 - **Qual bloco é de qual tabela**: o bloco de linhas `|` do `.md` igual à exportação do
   docling-core daquela tabela, procurado a partir do último achado. A `exportar_como_docling`
-  reproduz essa exportação, sem a legenda. Tabela sem bloco igual fica como está: é a de célula
-  rica (tabela dentro de tabela, pág. 292 do Bestiary).
+  reproduz essa exportação, sem a legenda. A célula rica (a tabela inteira numa célula só, pág.
+  292 do Bestiary) também é achada: o `itens_do_trecho` (`montagem\documento.py`) guarda nela,
+  em `texto_rico`, o texto que o docling-core põe na célula (`texto_da_celula_rica`). São os
+  filhos do grupo dela, cada um como parágrafo, juntados por `\n\n`, com a quebra de linha
+  simples como no parágrafo do docling-core e com o escape do Markdown; na exportação, a quebra
+  vira espaço. Grupo com filho que não é texto comum (lista, título, tabela dentro, texto com
+  filhos, formatação ou link) não ganha texto. Tabela sem bloco igual fica como está; nos dois
+  livros, nenhuma.
 - **Exportação** (`exportar`):
   - a célula mesclada sai uma vez só, na 1ª linha e na 1ª coluna dela;
   - no cabeçalho de várias linhas, a 1ª linha é o cabeçalho do Markdown, e as outras saem como
@@ -373,7 +380,39 @@ PDF pelo pypdfium2, com a posição de cada uma. Os nomes abaixo ficam no `tabel
   - um trecho são as palavras separadas só por espaço comum (`VAO_TRECHO`), sem tabulação.
 - **Células refeitas** (página nativa, `refazer_celulas`): cada palavra fica na célula do Docling
   com que mais se sobrepõe (`SOBREPOSICAO_MIN`), o que reproduz o Docling nas tabelas certas. Os
-  consertos:
+  consertos, na ordem em que rodam, depois do título no cabeçalho:
+  - **colunas juntadas** (a régua dos vãos: `regua_de`, `regua_da_tabela`, `aplicar_regua`): o
+    Docling às vezes junta duas colunas numa só, e a célula fica com dois valores lado a lado
+    ("1st 2nd" e "— —", pág. 63). A régua são as colunas que os vãos verticais desenham entre os
+    trechos do corpo, sem as células mescladas: cada pedaço contínuo da projeção dos trechos no
+    eixo x é uma coluna. Dentro de um trecho o espaço é comum, então a prosa de uma célula não
+    abre vão. A régua só vale quando refina a grade do Docling:
+    - tem mais colunas que ela, e cada coluna do Docling fica com pelo menos uma da régua, na
+      ordem: a régua só divide, nunca junta nem some com coluna;
+    - as colunas da régua que dividem uma coluna do Docling têm palavra em `QUASE_TODAS` (90%)
+      das linhas do PDF do corpo. A prosa justificada abre vão largo em poucas linhas e assim não
+      divide nada. Na pág. 53, as colunas da régua que dividem a do Docling têm palavra nas 20
+      linhas do corpo: 20 de 20 é a medida da régua. Já os 19 de 20 são outra contagem: as
+      linhas em que a coluna do Docling tem os dois valores numa célula só;
+    - toda célula de uma coluna com texto tem palavra do PDF, senão o texto dela se perderia.
+
+    Quando vale, cada palavra de célula de uma coluna só, do cabeçalho e do corpo, vai para a
+    coluna da régua em que cai o meio dela, na linha em que o Docling a pôs. Vale o x em toda a
+    régua, porque na pág. 53 o Docling juntou colunas diferentes em cada linha ("2 1" na 1ª,
+    "2 +0" na 2ª). Os limites ficam no meio de cada vão, e não entre as medianas das células: na
+    pág. 63, o Special vai até x=409, depois do limite que as medianas dariam (378). A mescla passa
+    a cobrir as colunas da régua das colunas que cobria ("Number of Followers by Level", pág. 130:
+    de 5 para 6 colunas), e a palavra que cai dentro dela fica nela. A célula cujas palavras
+    mudaram sai com o texto delas, mesmo com as mesmas letras: "- -" e "-" não têm nenhuma, e a
+    conferência das letras não veria o traço perdido. Nos dois livros, a régua só vale nas págs.
+    53 (12 colunas no lugar de 11), 63 e 130 do Core;
+  - **rótulo de grupo** (`subir_rotulos`, `grupo_do_rotulo`, logo depois da régua): no cabeçalho,
+    o trecho cujas palavras a régua pôs em duas ou mais células de uma coluna só, na mesma linha,
+    é rótulo de grupo ("Spells per Day", pág. 63). Ele sobe para a linha de cima, como mescla
+    sobre o menor grupo de colunas vizinhas que cobre a largura dele, pela tinta das colunas: da
+    última que começa antes dele à primeira que termina depois. Na pág. 63, de 1st a 4th. Na 1ª
+    linha da tabela, ele fica nela, e só a mescla muda. Se a linha de cima já tem texto ou mescla
+    nessas colunas, ele fica onde caiu;
   - o pedaço de palavra com tabulação vai para a célula da grade em que cai, que pode ser uma
     posição vazia ("Ability⇥⇥Bonus", "Will⇥⇥Spells");
   - o trecho partido numa mescla fica inteiro nela ("Can't cast spells tied to this ability");
@@ -384,7 +423,41 @@ PDF pelo pypdfium2, com a posição de cada uma. Os nomes abaixo ficam no `tabel
     (`separar_linhas_juntadas`). Vale só no corpo, em tabela de linhas simples, e quando nenhuma
     coluna das linhas de cima chega à margem direita dela (`MARGEM_QUEBRA`), fora as colunas
     alinhadas à direita. Quem chega à margem quebrou por falta de espaço e é uma entrada só
-    ("Greater Two-Weapon / Fighting*", pág. 117);
+    ("Greater Two-Weapon* / Fighting", pág. 117);
+  - **linha partida** (a faixa: `refazer_faixas`, `fechar_faixa`, `eh_continuacao`,
+    `agrupar_linhas`), só quando a deriva não se aplica: a linha do PDF que o Docling partiu
+    entre duas linhas da tabela volta inteira. Só a faixa em volta dela é refeita, pelas linhas do
+    PDF, e o resto da tabela fica como o Docling a deu. Refazer a tabela inteira pelas linhas do
+    PDF foi descartado: a célula de várias linhas viraria várias linhas, e o resto da grade do
+    Docling, que está certo, se perderia.
+    - a faixa são as linhas da tabela tocadas pelas linhas partidas, fechadas pelas linhas do PDF:
+      toda linha do PDF de uma linha da faixa entra, e toda linha da tabela de uma linha do PDF da
+      faixa entra, sem buraco, até não mudar. Faixas com linha da tabela em comum viram uma;
+    - entram as palavras das células da faixa e, das sem célula nas linhas do PDF dela, só as que
+      cobrem letras ou traços que faltariam ("Staggering Critical*", pág. 115; o "-" do
+      Warhammer, pág. 143). A coluna é a da célula da palavra; sem célula, a da grade pelo meio
+      dela, nunca a do trecho: na pág. 117, "Fighting* Dex 17," é um trecho só e cruza duas
+      colunas;
+    - cada linha do PDF abre uma linha da tabela, menos a de continuação, que cola na de cima. É
+      continuação a linha sem palavra na 1ª coluna ("(water)", pág. 480), ou com a palavra da 1ª
+      coluna recuada mais de `RECUO_MIN` alturas de letra em relação à linha que abriu a de cima e
+      sem palavra em todas as colunas da faixa. É o recuo francês da Paizo: "Fighting", 7 pt à
+      direita de "Greater" (pág. 117), cola, e a linha sai "Greater Two-Weapon* Fighting", com o
+      asterisco onde o livro o põe. "Lock" (pág. 159), sem recuo, abre linha, como o título de
+      seção que é; "Stunning Critical*" (pág. 115), recuado mas com todas as colunas, também;
+    - se a 1ª linha do PDF da faixa continua a linha da tabela de cima, esta entra na faixa, e o
+      fechamento recomeça;
+    - fica como está, com o alerta, a faixa com célula de várias linhas, de várias colunas ou de
+      cabeçalho, e a faixa em que alguma letra ou traço das células do Docling se perderia
+      (`palavras_da_faixa`, `simbolos_de`). Se a deriva se aplica pela contagem mas não fecha as
+      letras, nenhuma faixa é refeita: com tantas linhas partidas, elas refariam a tabela quase
+      inteira, e o alerta da linha partida fica;
+    - as faixas são refeitas de baixo para cima, e as linhas da tabela depois de cada uma andam a
+      diferença. A célula nova sai com o texto das palavras: a que só tem "-" tem a mesma chave da
+      vazia.
+
+    Nos dois livros, todas as faixas fecharam: págs. 115, 117, 143, 159, 480 e 498-500 do Core e
+    323 do Bestiary;
   - a palavra que o Docling deixou fora da tabela não entra, porque ele a exporta em outro lugar
     ("Spells Known").
 
@@ -392,10 +465,21 @@ PDF pelo pypdfium2, com a posição de cada uma. Os nomes abaixo ficam no `tabel
   do PDF fica numa célula só, e a célula que perdeu uma palavra para a vizinha também é refeita;
   a que fica com as mesmas letras e números guarda o texto do Docling. No fim, nenhuma letra ou
   número das células do Docling pode faltar (`letras_de`). Se faltar, entra a palavra de fora que
-  cobre a falta, na célula da palavra vizinha, de preferência a que vem logo antes na mesma linha
-  do PDF. Se ainda faltar, a tabela volta a ser a do Docling, com alerta. A palavra a mais, dentro
-  da caixa de uma célula, é texto que o Docling perdeu e volta: "Reach 0 ft." saía "Reach", e
-  "(evil, extraplanar)" saía sem "extraplanar".
+  cobre a falta, na célula que `dona_da_palavra` escolhe, nesta ordem:
+  1. a da palavra logo antes dela, no mesmo trecho: o "+11" que fecha "base attack bonus" (pág.
+     115), que o próprio Docling pôs na descrição;
+  2. a célula do Docling que perdeu essas letras (estão no texto dela e não no refeito) e cuja
+     caixa, com a folga de `MARGEM_CAIXA`, mais toca a palavra. Na pág. 498, a palavra "3,000 gp"
+     da linha 49 só encosta na caixa da célula "2,700 gp 3,000 gp";
+  3. a da palavra vizinha (`palavra_vizinha`): a que vem logo antes na mesma linha do PDF; senão,
+     a mais perto na vertical, na mesma coluna; senão, a mais perto em qualquer direção.
+
+  A vizinha na linha pode ser de outra coluna: sem as duas primeiras regras, "Critical" e "Range",
+  do cabeçalho do meio da tabela da pág. 143, iam para "Dmg (M)", e o "3,000 gp" da pág. 498 ia
+  para "Stone of alarm Bead of force". Se ainda faltar, a tabela volta a ser a do Docling, com
+  alerta, inclusive com o número de colunas de antes da régua. A palavra a mais, dentro da caixa
+  de uma célula, é texto que o Docling perdeu e volta: "Reach 0 ft." saía "Reach", e "(evil,
+  extraplanar)" saía sem "extraplanar".
 - **Separação das palavras**: o espaço que o pypdfium2 gera conta como fim de palavra quando
   está entre duas letras seguidas do fluxo, com algum vão (`VAO_GERADO`). Sem essa regra, "Base
   Atk" virava "BaseAtk". O "Shar" + "k" continua junto, porque o "k" não vem logo depois do "r"
@@ -411,6 +495,27 @@ PDF pelo pypdfium2, com a posição de cada uma. Os nomes abaixo ficam no `tabel
   índices: págs. 571 e 574 do Core e 4 e 5 do Bestiary. Entram as palavras das células do
   Docling e, das outras, só as que cobrem letras que faltariam. A que ele exportou fora da tabela
   não sai duas vezes. Se faltar letra, vale o conserto das células.
+- **Célula rica** (`eh_celula_rica`, `refazer_celula_rica`): o Docling pôs a Tabela 1-2 do
+  Bestiary (Creature Hit Dice, pág. 292) inteira numa célula só, um grupo de textos, e o
+  docling-core a exportava como uma linha de tabela com tudo dentro. A tabela 1×1 com
+  `texto_rico` é decidida antes de `eh_bloco`, que a trataria como bloco de texto. Sem grade do
+  Docling, tudo sai das letras da caixa:
+  - linhas: as do PDF, com a de continuação colada na de cima (`agrupar_linhas`, a mesma regra da
+    faixa). O cabeçalho e o corpo são agrupados cada um por si, para a linha do corpo sem nada na
+    1ª coluna não colar numa linha do cabeçalho;
+  - cabeçalho: as linhas do começo todas em negrito, quando o resto não é todo em negrito; senão,
+    a 1ª linha;
+  - colunas: a régua do corpo, e a coluna de cada palavra pelo meio dela. A régua de menos de 2
+    colunas é falha: um trecho largo do corpo (linha de seção, nota) fundiu todas;
+  - rótulo de grupo: a regra de `subir_rotulos`. "Challenge Rating" já está sozinho na 1ª linha,
+    então só ganha a mescla, das colunas de CR 7 a 11; no Markdown, aparece sobre a coluna "7";
+  - conferência: as letras e números das células novas têm de ser os do `texto_rico`, nem falta
+    nem sobra. No fim, a célula de uma linha com dois trechos ganha o alerta de lado a lado: um
+    trecho largo pode ter fundido só duas colunas.
+
+  Se der errado, a tabela fica como o docling-core a exporta, com o alerta "tabela dentro de uma
+  célula não refeita: as letras do PDF não fecharam com as do Docling". Na pág. 292, sai uma
+  tabela de 22 colunas, conferida no recorte da página.
 - **Bloco que não é tabela** (`eh_bloco`, `blocos_de_texto`): tabela de 1 coluna, ou com
   `BLOCO_MIN_ROTULOS` das linhas do corpo no padrão "rótulo em negrito e valor normal no mesmo
   trecho" ("Init +2"). Nenhuma tabela de verdade dos dois livros passa de 29% dessas linhas, e os
@@ -431,48 +536,81 @@ PDF pelo pypdfium2, com a posição de cada uma. Os nomes abaixo ficam no `tabel
   linha em branco que sobra onde saiu a tabela juntada sai; o resto do `.md` fica como estava.
 - **Alerta** (`<!-- ⚠️ tabela para revisar (pág. N): motivo -->`, logo depois da tabela). Antes
   dela, ele quebraria o título de tabela da etapa dos títulos. Os motivos:
-  - célula de uma linha com dois valores lado a lado: o Docling juntou duas colunas ("1st" e
-    "2nd", pág. 63);
-  - linha do PDF partida entre duas linhas da tabela, sem chegar à deriva;
+  - célula de uma linha com dois valores lado a lado: o Docling juntou duas colunas, e a régua
+    não as separou (ou, na célula rica, um trecho largo fundiu duas colunas da régua);
+  - linha do PDF partida entre duas linhas da tabela, quando a faixa não fechou ou a deriva não
+    fechou as letras;
   - linhas refeitas pela deriva;
   - células ou bloco não refeitos, porque as letras não fecharam;
+  - tabela dentro de uma célula (célula rica) não refeita;
   - página escaneada com mescla ou cabeçalho de várias linhas, que ficam sem prova.
 
-  O alerta não entra de novo se já está lá. O resumo da montagem mostra a linha 📊 e as páginas
-  dos alertas.
+  Os alertas de lado a lado e de linha partida são calculados no fim, sobre a tabela refeita:
+  somem onde a correção fechou as letras. Quando as letras não fecham, a tabela volta à do
+  Docling só com o alerta das células não refeitas. O alerta não entra de novo se já está lá. O
+  resumo da montagem mostra a linha 📊 e as páginas dos alertas. A tabela da régua, a da faixa
+  e a célula rica refeita contam entre as "com células refeitas pelo PDF" (`contar_refeita`),
+  e o pedaço de tabela partida refeito também conta, além da tabela a que ele se juntou.
 - **Itens**: as etapas seguintes alinham o `.md` pelos itens, então a lista acompanha o `.md`:
   - o bloco convertido troca o item da tabela por itens de texto com caixa;
   - o título entra como item antes da tabela;
   - a tabela juntada sai da lista.
 
   O `ctx.itens` só é gravado no fim, se a etapa inteira deu certo.
-- **Resultado** (remontagem de 31/10/2026):
+- **Resultado** (remontagem de 24/11/2026):
   - Core Rulebook, 342 tabelas:
     - 258 sem nada a ajustar, que saem byte a byte como antes;
-    - 38 exportadas com a mescla e o cabeçalho como no livro;
-    - 12 com células refeitas pelo PDF, entre elas as das págs. 18, 37, 115, 497 e 500;
+    - 44 que saem diferentes da exportação do docling-core, e que a linha 📊 chama "exportadas
+      com mescla e cabeçalho como no livro". O contador (`bloco_da_tabela`) soma toda tabela cuja
+      saída difere das linhas do docling-core no `.md`, ou que recebeu pedaço juntado, contada
+      pela 1ª do grupo e fora os blocos que viraram texto. Por isso as 19 refeitas e as 2 da
+      deriva estão dentro dele, e não só as de mescla e cabeçalho;
+    - 19 com células refeitas pelo PDF, entre elas as das págs. 18, 37, 497 e 500, as três de
+      colunas juntadas (págs. 53, 63 e 130) e as de linha partida (págs. 115, 117, 143, 159, 480
+      e 498-500);
     - 2 índices refeitos linha a linha;
     - 39 blocos convertidos em texto;
     - 1 título tirado do cabeçalho ("Wand Costs").
 
-    15 tabelas recebem alerta. Os links do sumário continuam 121 de 122. A etapa leva ~20 s.
-  - Bestiary 1, 111 tabelas:
-    - 14 com células refeitas;
+    Só os 2 índices recebem alerta (págs. 571 e 574, a deriva). Os links do sumário continuam
+    121 de 122. A etapa leva ~25 s.
+  - Bestiary 1, 112 tabelas:
+    - 17 com células refeitas, entre elas a Tabela 1-2 (pág. 292), refeita como tabela de 22
+      colunas, o pedaço juntado do índice de variantes (pág. 322) e o do índice de habilidades
+      (pág. 323);
     - os 2 índices refeitos linha a linha;
     - 39 blocos convertidos em texto;
     - 13 títulos tirados (as tabelas de encontro, págs. 325-328);
-    - os 3 pedaços do índice de variantes (págs. 322-323) juntados;
+    - 3 pedaços de tabela partida juntados: 2 do índice de variantes (o 2º e o 3º, págs. 322 e
+      323) e 1 do índice de habilidades (o 2º, pág. 323);
     - 11 letras e números que o Docling tinha perdido recuperados, em 3 blocos.
 
-    4 tabelas recebem alerta, e o bloco da pág. 126 continua tabela: falta um "e" no fim da
-    caixa.
+    3 tabelas recebem alerta: os 2 índices (págs. 4 e 5) e o bloco da pág. 126, que continua
+    tabela, porque falta um "e" no fim da caixa. Nenhuma tabela fica como estava por não ser
+    achada no `.md`.
+  - Comparada com a remontagem pelo código de 31/10/2026, a de 24/11/2026 muda, nos dois livros,
+    só as tabelas das págs. 53, 63, 115, 117, 130, 143, 159, 480 e 498-500 do Core e 292 e 323 do
+    Bestiary, e tira os alertas delas.
   - O PDF sintético `misto` (tabela simples com bordas, nativa e escaneada) sai como antes, sem
     alerta.
 - **O que ainda falha**:
-  - quando o Docling junta duas colunas (págs. 53, 63 e 130 do Core), a etapa só alerta:
-    refazer a grade das colunas fica para depois;
-  - a linha do PDF partida entre linhas da tabela, sem chegar à deriva, só tem alerta;
-  - a tabela de célula rica (pág. 292 do Bestiary) não é refeita;
+  - a linha da tabela que junta duas linhas do PDF continua junta, e sem alerta, quando uma
+    delas não é completa (com palavra com célula em todas as colunas da linha) ou quando a regra
+    da margem a segura: "48 49 | Stone of alarm Bead of force | 2,700 gp 3,000 gp" (pág. 498; o
+    "3,000 gp" da linha 49 não tem célula), "Light Melee Weapons Axe, throwing" (pág. 143; a
+    linha 31 do PDF, a do rótulo de seção, só tem a 1ª coluna e por isso nunca é completa) e
+    "spell resistance spell-like abilities | 304 304" (pág. 323 do Bestiary, pela margem);
+  - a célula nova da faixa sai das palavras do PDF, e a nota de rodapé em sobrescrito cola:
+    "1/2 lb.1" na pág. 159, onde o Docling tinha "lb. 1";
+  - a palavra sem letras ("—") que muda de célula em `separar_linhas_juntadas` ou no "vazou" do
+    `consertar` sobra na célula de origem e falta na nova, sem a conferência das letras ver: a
+    célula com a mesma `chave_texto` guarda o texto do Docling. Nos dois livros, nenhum caso na
+    remontagem de 24/11/2026;
+  - a faixa que não fecha e a deriva que não fecha as letras ficam com o alerta da linha
+    partida. Nos dois livros, nenhuma;
+  - a célula rica sem palavras do PDF (página escaneada, tabela sem caixa ou com mais de um
+    `prov`) sai como o docling-core a exporta, sem alerta; e a de régua com uma coluna só recebe o
+    alerta das letras, embora quem falhou tenha sido a estrutura;
   - em página escaneada, sem prova no PDF, valem só a exportação e o alerta;
   - não há controle de outro desenho de livro: só os dois da Paizo e o PDF sintético.
 
@@ -675,7 +813,7 @@ Na coluna "Onde", os módulos ficam em `conversor\`.
 | página faltando em `result.pages` vira erro | `_Docling.converter` (`processo_docling.py`) | com `PARTIAL_SUCCESS`, o Docling descartava páginas e elas sumiam do Markdown sem aviso |
 | `VERSAO_CACHE` passou de 2 para 3 | `config.py` | invalida o progresso feito com o script antigo |
 | texto de dentro das figuras volta ao `.md` | `montagem\figuras.py` (a antiga seção TEXTO DE DENTRO DAS FIGURAS), `itens_do_trecho` (`montagem\documento.py`), `processar_pdf` [3/3] (`processamento.py`) | o Docling deixa como filha da figura a linha que a caixa da arte engloba, e o Markdown não a exporta; no Core Rulebook sumiam parágrafos (págs. 414-417 e 446) e cinco títulos de perícia |
-| tabelas como no livro, células erradas refeitas pelo PDF, bloco em texto e alerta na ambígua | `montagem\tabelas.py`, `processar_pdf` [3/3] (`processamento.py`) | o docling-core repetia o texto da mescla em cada coluna e achatava o cabeçalho de duas linhas com ` - `; o docling-parse não separa palavra na tabulação (`Ability⇥Bonus`, `1 +1`, `Day -` nas págs. 18 e 37 do Core Rulebook); a grade dos índices escorregava; 57 blocos de estatística, magia e item saíam como tabela de 1 ou 2 colunas, fora de ordem; a figura partia a tabela em pedaços sem cabeçalho |
+| tabelas como no livro, células, colunas e linhas erradas refeitas pelo PDF, bloco em texto e alerta na ambígua | `montagem\tabelas.py`, `texto_da_celula_rica` (`montagem\documento.py`), `processar_pdf` [3/3] (`processamento.py`) | o docling-core repetia o texto da mescla em cada coluna e achatava o cabeçalho de duas linhas com ` - `; o docling-parse não separa palavra na tabulação (`Ability⇥Bonus`, `1 +1`, `Day -` nas págs. 18 e 37 do Core Rulebook); a grade dos índices escorregava; o Docling juntava duas colunas numa só (`1st 2nd`, págs. 53, 63 e 130), partia uma linha do PDF entre duas linhas da tabela (págs. 115, 117, 143, 159, 480 e 498-500) e pôs a Tabela 1-2 do Bestiary inteira numa célula; 57 blocos de estatística, magia e item saíam como tabela de 1 ou 2 colunas, fora de ordem; a figura partia a tabela em pedaços sem cabeçalho |
 | caracteres invisíveis saem e os traços voltam pelo texto do PDF | `montagem\caracteres.py`, `processar_pdf` [3/3] (`processamento.py`) | o soft hyphen e o U+0008 do InDesign ficavam no `.md` (713 e 32 no Core Rulebook) e atrapalhavam busca e destino de link; o docling-parse lê travessão como `-` (`DR 10/-`), e o Docling engolia o traço de fim de linha (`mindaffecting`, `Table 1311` no lugar de 13–11) |
 | títulos no nível dos marcadores do PDF | `montagem\titulos.py` (a antiga seção NÍVEIS DOS TÍTULOS), `processar_pdf` [3/3] (`processamento.py`) | o Docling marca todo título como `##`; no Core Rulebook eram 2.798, todos iguais |
 | links no sumário do livro (`PDF2MD_LINKS_SUMARIO`) | `montagem\sumario.py` (a antiga seção LINKS NO SUMÁRIO), `main` (`entrada.py`), `.env.exemplo` | o Will lê no Obsidian e queria navegar pelo sumário; o modo 2 serve ao GitHub/VS Code. Fica atrás de variável para não mudar a saída do João |
@@ -811,7 +949,7 @@ raiz do repositório, onde fica o `pdf2md.py`:
 | Links no sumário | PDFs `sumario` e `sumario_sem_marcadores` pelo `pdf2md.cmd`, com `PDF2MD_LINKS_SUMARIO=1` no `.env` (modo 1); o modo 2 pela remontagem sem GPU, com `PDF2MD_LINKS_SUMARIO=2` | com marcadores, "4 de 5 entradas" nos dois modos: o 2º Strength vira `[[#Gear#Strength\|Strength]]` no modo 1 e `#strength-1` no 2. Sem marcadores, "3 de 5" no modo 1 (o 2º Strength fica sem link) e "4 de 5" no 2. "Missing Section" sempre sem link. Os PDFs `marcadores` e `figura` mostram "Página de sumário não encontrada" |
 | Remontagem sem GPU | `testes\remontar_titulos.py <pasta do script> <pdf> <pasta _docling> <md de saída>`, com `$PY -I -X utf8` | grava o `.md` remontado com o texto das figuras, as tabelas, os caracteres e traços e os níveis, e mostra as mesmas linhas 🖼️, 📊, 🔤, 🔖 e 🔗 da montagem. No Core Rulebook leva ~90 s e, com `PDF2MD_LINKS_SUMARIO=1`, sai idêntico ao `_completo.md` da remontagem pelo `pdf2md.cmd` |
 | Caracteres e traços | `testes\teste_caracteres.py <pasta do script> [<pdf> <pasta _docling>]...`, com `$PY -I -X utf8`, sem GPU | "✅ Tudo certo" e código 0. O sintético confere soft hyphen, U+0008 em título, parágrafo e célula de tabela, meias-riscas, caractere desconhecido e controles (×, °, ½, acento, tab, hífens e notações). Com o texto de uma página no formato do pypdfium2, confere o travessão no meio da linha e na tabela, o traço de fim de linha, as saídas da hifenização e a tendência do livro, e os casos da revisão: número legítimo (`DC 14`, e um `14` com o mesmo contexto curto) e entidade HTML intocados, quebra de página sem linha atribuída, página distante no trecho, contexto repetido já com hífen, separador do cabeçalho de tabela, um lado só na página vizinha, U+0130 e meia-risca no começo da linha. Em todos, que rodar de novo não muda nada e que nenhuma letra ou número muda. Com o Core Rulebook e o Bestiary 1, confere os exemplos do TASK-435, os mesmos invariantes e os links do sumário; ~1min40 os dois |
-| Tabelas | `testes\teste_tabelas.py <pasta do script> [<pdf> <pasta _docling>]...`, com `$PY -I -X utf8`, sem GPU | "✅ Tudo certo" e código 0. O sintético confere a exportação como o docling-core (números à direita, `\|` escapado, cabeçalho achatado), a mescla uma vez só, o cabeçalho de duas linhas, a tabela partida (continua ou não), a família da fonte e o hífen de fim de linha. Com o Core Rulebook e o Bestiary 1, confere o controle (a exportação "como o Docling" igual à do docling-core em todas as tabelas, e a tabela sem nada a ajustar byte a byte igual), que nenhuma letra some de nenhuma tabela mexida (a que sobra é texto que o Docling perdeu: só é contada), que rodar de novo não muda nada, que a etapa dos caracteres continua sem mudar letra, e os exemplos do TASK-434 (págs. 4, 18, 37, 63, 115, 481, 497 e 500 do Core; 5, 132, 322-323 e 327 do Bestiary); ~4 min os dois |
+| Tabelas | `testes\teste_tabelas.py <pasta do script> [<pdf> <pasta _docling>]...`, com `$PY -I -X utf8`, sem GPU | "✅ Tudo certo" e código 0. O sintético confere a exportação como o docling-core (números à direita, `\|` escapado, cabeçalho achatado), a mescla uma vez só, o cabeçalho de duas linhas, a tabela partida (continua ou não), a família da fonte, o hífen de fim de linha, a régua dos vãos (divide com `QUASE_TODAS`, não divide a prosa justificada, volta inteira se as letras não fecham), o rótulo de grupo (também na 1ª linha), a faixa (linha de continuação, duas faixas, faixa com mescla e deriva que não fecha ficam como estão) e a célula rica (texto dos filhos, tabela refeita, letra faltando ou sobrando e régua fundida ficam 1×1 com alerta). Com o Core Rulebook e o Bestiary 1, confere o controle (a exportação "como o Docling" igual à do docling-core em todas as tabelas, inclusive a de célula rica, toda tabela do JSON achada no `.md`, e a tabela sem nada a ajustar byte a byte igual), que nenhuma letra some de nenhuma tabela mexida (a que sobra é texto que o Docling perdeu: só é contada), que rodar de novo não muda nada, que a etapa dos caracteres continua sem mudar letra, os exemplos do TASK-434 (págs. 4, 18, 37, 481, 497 e 500 do Core; 5, 132, 322-323 e 327 do Bestiary) e os do TASK-452, sem os alertas que eles tinham (págs. 53, 63, 115, 117, 130, 143, 159, 480 e 498 do Core; 292 e 323 do Bestiary); ~4 min os dois |
 | Texto das figuras | `testes\teste_texto_das_figuras.py <pasta do script> [<pdf> <pasta _docling>]`, com `$PY -I -X utf8`, sem GPU | "✅ Tudo certo" e código 0. O sintético confere emenda, corte do parágrafo emendado entre colunas, título, escape de `&` e `_`, rótulo, legenda e número de fora, os dois modos de figura, que rodar de novo não muda nada e que trecho sem `.md` fica como está. Os cenários de layout conferem título de largura total, dois blocos no mesmo ponto, filhos fora de ordem, linha de estatística, hífen, `charspan` adiantado e lista. Com o Core Rulebook, confere as págs. 414, 416, 417 e 446, as cinco perícias e as magias em `###`; ~30 s |
 | Regressão | `testes\teste_regressao.py <pasta do script> <fixtures> <pasta de trabalho> [montagem\|conversao\|tudo] [--atualizar]`, com `$PY -I -X utf8`. A conversão precisa de `HF_HOME` e `EASYOCR_MODULE_PATH` no ambiente | "✅ Tudo igual à referência" e código 0. Diferença dá código 1, com o resumo e o caminho do diff |
 | Aborto | PDF `nativo6` com `HF_HOME` apontando para uma pasta vazia, `HF_HUB_OFFLINE=1` e `EASYOCR_MODULE_PATH` vazio | `LocalEntryNotFoundError`, reinício a cada erro, a mensagem "5 páginas seguidas falharam" e nenhum `.md` gravado; ~200 s; termina com código 0 (problema conhecido) |

@@ -13,8 +13,16 @@ os invisíveis do texto refeito saem na etapa seguinte, como no resto do .md.
   sobrepõe, o que reproduz o Docling nas tabelas certas. São consertados só a palavra com
   tabulação (o docling-parse não a separa: "Ability⇥⇥Bonus" cai numa célula só), o trecho
   partido numa célula mesclada e o trecho que vaza para a coluna vizinha ("inspire courage +1").
+- Régua dos vãos: quando os vãos verticais entre os trechos do corpo dividem uma coluna do
+  Docling em quase todas as linhas, ele juntou duas colunas ("1st 2nd"), e cada palavra vai para
+  a coluna da régua pelo x.
+- Linha partida: a linha do PDF que o Docling partiu entre duas linhas da tabela volta inteira.
+  Só a faixa em volta dela é refeita pelas linhas do PDF, e a linha de continuação ("(water)", o
+  recuo francês de "Fighting") cola na de cima.
 - Deriva: quando as linhas da grade escorregam em relação às do PDF (índices), cada linha do
   PDF vira uma linha da tabela.
+- Célula rica: a tabela que o Docling pôs inteira numa célula só (Tabela 1-2 do Bestiary) sai
+  das letras da caixa, com as colunas da régua e as linhas do PDF.
 - Bloco que não é tabela (bloco de estatística, de magia, de item) vira texto.
 - Título que o Docling pôs no cabeçalho sai antes da tabela; tabela partida por uma figura volta
   a ser uma.
@@ -49,6 +57,9 @@ ESPREMIDA = 0.3             # letra mais estreita que esta fração da largura m
                             # linha está espremida: em "Evasi" ficam em 16%, em "ft." perto de 60%
 DERIVA_MIN_LINHAS = 3       # linhas do PDF partidas entre linhas da tabela para refazer a grade...
 DERIVA_MIN_FRACAO = 0.10    # ...e a fração das linhas do corpo
+QUASE_TODAS = 0.9           # fração das linhas do PDF do corpo com palavra em cada coluna da régua
+                            # que divide uma coluna do Docling
+RECUO_MIN = 0.5             # recuo da 1ª coluna (em alturas de letra) que marca a linha de continuação
 BLOCO_MIN_ROTULOS = 0.4     # fração das linhas do corpo com rótulo em negrito e valor: é bloco
 BLOCO_MIN_LINHAS = 3
 TITULO_MIN_FONTE = 1.2      # 1ª linha com fonte tanto maior que a da tabela é o título dela
@@ -106,7 +117,8 @@ def linhas_de_cabecalho(celulas, nr):
 
 def celulas_do_docling(dados):
     """As células, com a mescla cortada na borda da grade; a que começa fora dela fica de fora,
-    como na grade do docling-core."""
+    como na grade do docling-core. A célula rica fica com o texto dos filhos do grupo dela
+    (texto_rico, gravado por itens_do_trecho), como o docling-core a exporta."""
     nr, nc = dados.get("num_rows") or 0, dados.get("num_cols") or 0
     celulas = []
     for c in dados.get("table_cells") or []:
@@ -117,7 +129,7 @@ def celulas_do_docling(dados):
         cs = max(1, c["end_col_offset_idx"] - j)
         if nr and nc:
             rs, cs = min(rs, nr - i), min(cs, nc - j)
-        celulas.append(SimpleNamespace(i=i, j=j, rs=rs, cs=cs, texto=c.get("text") or "",
+        celulas.append(SimpleNamespace(i=i, j=j, rs=rs, cs=cs, texto=c.get("texto_rico") or c.get("text") or "",
                                        cabecalho=bool(c.get("column_header")), orig=c))
     return celulas
 
@@ -355,6 +367,172 @@ def coluna_de(x, grade):
     return sum(x > v for v in grade.lim_col)
 
 
+# ---------- régua dos vãos (colunas que o Docling juntou) ----------
+def regua_de(palavras):
+    """As colunas pelos vãos verticais: a projeção no eixo x dos trechos das palavras, cada pedaço
+    contínuo uma coluna, da esquerda para a direita. Dentro de um trecho o espaço é comum, então a
+    prosa de uma célula não abre vão."""
+    trechos = {}
+    for p in palavras:
+        l, r = trechos.get((p.linha, p.trecho), (p.l, p.r))
+        trechos[(p.linha, p.trecho)] = (min(l, p.l), max(r, p.r))
+    colunas = []
+    for l, r in sorted(trechos.values()):
+        if colunas and l <= colunas[-1][1]:
+            colunas[-1] = (colunas[-1][0], max(colunas[-1][1], r))
+        else:
+            colunas.append((l, r))
+    return colunas
+
+
+def grade_da_regua(colunas, lim_lin):
+    """A grade da régua, no formato de faixas(), para coluna_de e consertar: cada limite no meio
+    de um vão, não entre as medianas das células (na pág. 63 do Core Rulebook, o Special vai até
+    x=409, depois do limite que as medianas dariam)."""
+    lim_col = [(colunas[k][1] + colunas[k + 1][0]) / 2 for k in range(len(colunas) - 1)]
+    return SimpleNamespace(colunas=list(colunas), lim_col=lim_col, lim_lin=lim_lin)
+
+
+def regua_da_tabela(tab):
+    """(colunas, mapa) quando a régua do corpo refina a grade do Docling, senão None. mapa[k] é a
+    coluna do Docling da maioria das palavras da coluna k da régua. A régua só vale quando tem
+    mais colunas, só divide (cada coluna do Docling com pelo menos uma da régua, na ordem), e as
+    colunas da régua que dividem uma coluna do Docling têm palavra em quase todas as linhas do
+    corpo: a prosa justificada abre vão largo em poucas linhas. Toda célula de uma coluna com
+    texto precisa de palavra do PDF, senão a redistribuição perderia o texto dela."""
+    corpo = [p for p in tab.palavras
+             if p.cel is not None and not p.cel.cabecalho and p.cel.cs == 1 and p.cel.i >= tab.nh]
+    colunas = regua_de(corpo)
+    if len(colunas) <= tab.nc:
+        return None
+    grade = grade_da_regua(colunas, [])
+    por_coluna = defaultdict(list)
+    for p in corpo:
+        por_coluna[coluna_de((p.l + p.r) / 2, grade)].append(p)
+    mapa = [Counter(p.cel.j for p in por_coluna[k]).most_common(1)[0][0] for k in range(len(colunas))]
+    if set(mapa) != set(range(tab.nc)) or any(b < a for a, b in zip(mapa, mapa[1:])):
+        return None
+    linhas = len({p.linha for p in corpo})
+    for k, j in enumerate(mapa):
+        if mapa.count(j) > 1 and len({p.linha for p in por_coluna[k]}) < QUASE_TODAS * linhas:
+            return None
+    com_palavra = {id(p.cel) for p in tab.palavras if p.cel is not None}
+    if any(c.cs == 1 and c.texto.strip() and id(c) not in com_palavra for c in tab.celulas):
+        return None
+    return colunas, mapa
+
+
+def aplicar_regua(tab, colunas, mapa):
+    """Cada palavra de célula de uma coluna só, do cabeçalho e do corpo, vai para a coluna da
+    régua em que cai o meio dela, na linha da célula em que o Docling a pôs. É pelo x em toda a
+    régua, não só nas colunas da régua da coluna do Docling dela: na pág. 53 do Core Rulebook, o
+    Docling juntou colunas diferentes em cada linha ("2 1" na 1ª, "2 +0" na 2ª). A célula mesclada
+    fica com as palavras dela e passa a cobrir as colunas da régua das colunas que cobria; a
+    palavra que cai dentro dela também fica nela. Cada célula de uma coluna fica na posição que
+    recebeu mais palavras dela (no empate, a mais à esquerda), se livre; as outras posições ganham
+    célula nova, e a célula que ficou sem palavra sai. Devolve as células cujas palavras mudaram:
+    o texto delas tem de sair das palavras, mesmo com as mesmas letras ("- -" e "-" não têm
+    nenhuma, e a conferência das letras não veria o traço perdido)."""
+    grade = grade_da_regua(colunas, [])
+    primeira, ultima = {}, {}
+    for k, j in enumerate(mapa):
+        primeira.setdefault(j, k)
+        ultima[j] = k
+    antes = defaultdict(set)   # célula -> palavras dela
+    for p in tab.palavras:
+        if p.cel is not None:
+            antes[id(p.cel)].add(id(p))
+    dona = {}   # (linha, coluna da régua) -> célula
+    for c in tab.celulas:
+        if c.cs > 1:
+            c.j, c.cs = primeira[c.j], ultima[c.j + c.cs - 1] - primeira[c.j] + 1
+            for i in range(c.i, c.i + c.rs):
+                for k in range(c.j, c.j + c.cs):
+                    dona[(i, k)] = c
+    por_posicao = defaultdict(list)
+    votos = defaultdict(Counter)   # célula de origem -> posição -> palavras
+    for p in tab.palavras:
+        if p.cel is not None and p.cel.cs == 1:
+            pos = (p.cel.i, coluna_de((p.l + p.r) / 2, grade))
+            por_posicao[pos].append(p)
+            votos[id(p.cel)][pos] += 1
+    for c in sorted((c for c in tab.celulas if c.cs == 1), key=lambda c: (c.i, c.j)):
+        if votos[id(c)]:
+            pos = max(votos[id(c)], key=lambda pos: (votos[id(c)][pos], -pos[1]))
+            if pos not in dona:
+                dona[pos] = c
+                c.j = pos[1]
+    novas = []
+    for pos, ps in sorted(por_posicao.items()):
+        destino = dona.get(pos)
+        if destino is None:
+            origem = ps[0].cel
+            destino = SimpleNamespace(i=pos[0], j=pos[1], rs=origem.rs, cs=1, texto="", cabecalho=origem.cabecalho,
+                                      orig={}, caixa=None, tab=False)
+            dona[pos] = destino
+            novas.append(destino)
+        for p in ps:
+            p.cel = destino
+    donas = {id(c) for c in dona.values()}
+    tab.celulas = [c for c in tab.celulas if c.cs > 1 or id(c) in donas] + novas
+    tab.nc = len(colunas)
+    tab.consertos += 1
+    depois = defaultdict(set)
+    for p in tab.palavras:
+        if p.cel is not None:
+            depois[id(p.cel)].add(id(p))
+    return {id(c) for c in tab.celulas if antes[id(c)] != depois[id(c)]}
+
+
+def grupo_do_rotulo(l, r, colunas):
+    """(j0, j1): o menor grupo de colunas vizinhas da régua que cobre a largura do rótulo, pela
+    tinta das colunas: j0 é a última que começa até l (0 se nenhuma) e j1, a primeira que termina
+    depois de r (a última se nenhuma)."""
+    j0 = max((k for k, (a, _) in enumerate(colunas) if a <= l), default=0)
+    j1 = next((k for k, (_, b) in enumerate(colunas) if b >= r), len(colunas) - 1)
+    return j0, max(j0, j1)
+
+
+def subir_rotulos(tab, colunas):
+    """Rótulo de grupo do cabeçalho ("Spells per Day", pág. 63 do Core Rulebook): o trecho cujas
+    palavras a régua pôs em duas ou mais células do cabeçalho, de uma coluna só, na mesma linha.
+    Sobe para a linha de cima como célula mesclada sobre o menor grupo de colunas que cobre a
+    largura dele; na linha 0, fica nela e só a mescla muda. Se a linha de destino já tem texto ou
+    mescla nessas colunas, o rótulo fica onde caiu. A mescla do Docling nunca é rótulo: as palavras
+    dela estão numa célula só. Devolve os id das células tocadas."""
+    trechos = defaultdict(list)
+    for p in tab.palavras:
+        if p.cel is not None and p.cel.i < tab.nh:
+            trechos[(p.linha, p.trecho)].append(p)
+    tocadas = set()
+    for ps in sorted(trechos.values(), key=lambda ps: min(p.l for p in ps)):
+        celulas = {id(p.cel): p.cel for p in ps}
+        if len(celulas) < 2 or any(c.cs > 1 for c in celulas.values()) or len({c.i for c in celulas.values()}) > 1:
+            continue
+        j0, j1 = grupo_do_rotulo(min(p.l for p in ps), max(p.r for p in ps), colunas)
+        destino = max(0, ps[0].cel.i - 1)
+        meus = {id(p) for p in ps}
+        restantes = defaultdict(int)   # célula -> palavras que ficam nela
+        for p in tab.palavras:
+            if p.cel is not None and id(p) not in meus:
+                restantes[id(p.cel)] += 1
+        if any(c.i <= destino < c.i + c.rs and c.j <= j1 and j0 < c.j + c.cs
+               and (c.cs > 1 or restantes[id(c)] or (c.texto.strip() and id(c) not in celulas))
+               for c in tab.celulas):
+            continue
+        nova = SimpleNamespace(i=destino, j=j0, rs=1, cs=j1 - j0 + 1, texto="", cabecalho=True, orig={},
+                               caixa=None, tab=False)
+        for p in ps:
+            p.cel = nova
+        # saem as células que ficaram sem palavra: uma vazia na posição da mescla apagaria o texto dela
+        tab.celulas = [c for c in tab.celulas
+                       if restantes[id(c)] or not (id(c) in celulas or (c.i == destino and j0 <= c.j <= j1
+                                                                        and c.cs == 1 and not c.texto.strip()))]
+        tab.celulas.append(nova)
+        tocadas |= {id(c) for c in celulas.values()} | {id(nova)}
+    return tocadas
+
+
 def eh_bloco(tab):
     """Bloco de estatística, de magia ou de item que o layout marcou como tabela: 1 coluna, ou
     linhas de "rótulo e valor" em boa parte do corpo, com o rótulo em negrito e o valor em texto
@@ -482,7 +660,7 @@ def separar_linhas_juntadas(tab):
     cima. Só vale em tabela de linhas simples (pelo menos 80% das linhas do corpo numa linha só
     do PDF), em linha sem mescla, e quando nenhuma coluna das linhas de cima chega perto da
     margem direita dela: aí a coluna quebrou por falta de espaço, e é uma entrada só ("Greater
-    Two-Weapon / Fighting*", pág. 117). Devolve as células tocadas."""
+    Two-Weapon* / Fighting", pág. 117). Devolve as células tocadas."""
     por_linha = defaultdict(list)
     for p in tab.palavras:
         if p.cel is not None and not p.cel.cabecalho:
@@ -547,6 +725,175 @@ def separar_linhas_juntadas(tab):
     return tocadas
 
 
+# ---------- faixa da linha partida ----------
+def eh_continuacao(linha, abertura, todas, coluna):
+    """A linha do PDF continua a linha da tabela aberta por abertura (outra linha do PDF, ou None):
+    não tem palavra na 1ª coluna ("(water)", pág. 480 do Core Rulebook), ou tem, recuada em
+    relação à da abertura, e sem palavra em todas as colunas (todas): é o recuo francês da Paizo
+    ("Fighting", 7 pt à direita de "Greater", pág. 117). Sem recuo, abre linha, como "Lock" (pág.
+    159), que é título de seção; recuada e completa também, como "Stunning Critical*" (pág. 115),
+    que é um talento abaixo do outro. coluna(p) dá a coluna da palavra."""
+    primeira = [p for p in linha if coluna(p) == 0]
+    if not primeira:
+        return True
+    da_abertura = [p for p in abertura or [] if coluna(p) == 0]
+    if not da_abertura:
+        return False
+    recuo = min(p.l for p in primeira) - min(p.l for p in da_abertura)
+    h = statistics.median(p.h for p in primeira)
+    return recuo > RECUO_MIN * h and not todas <= {coluna(p) for p in linha}
+
+
+def agrupar_linhas(linhas, todas, coluna, abertura=None):
+    """As linhas do PDF (listas de palavras, em ordem) agrupadas, cada grupo uma linha da tabela:
+    a linha de continuação cola no grupo da linha que o abriu, e as outras abrem grupo. abertura
+    é a linha que abriu o grupo de cima: se a 1ª linha a continua, ela e as continuações seguintes
+    ficam no 1º grupo, comparadas com a abertura. Devolve os índices em linhas."""
+    grupos, quem_abriu = [], None
+    for n, linha in enumerate(linhas):
+        if not grupos:
+            grupos.append([n])
+            continua = abertura is not None and eh_continuacao(linha, abertura, todas, coluna)
+            quem_abriu = abertura if continua else linha
+        elif eh_continuacao(linha, quem_abriu, todas, coluna):
+            grupos[-1].append(n)
+        else:
+            grupos.append([n])
+            quem_abriu = linha
+    return grupos
+
+
+def fechar_faixa(linhas_tab, linhas_de, pdf_de):
+    """A faixa fechada pelas linhas do PDF: toda linha do PDF de uma linha da faixa entra, e toda
+    linha da tabela de uma linha do PDF da faixa entra, sem buraco entre a menor e a maior, até
+    não mudar."""
+    while True:
+        do_pdf = set().union(*(pdf_de[i] for i in linhas_tab))
+        novas = linhas_tab | set().union(*(linhas_de[k] for k in do_pdf))
+        novas = set(range(min(novas), max(novas) + 1))
+        if novas == linhas_tab:
+            return linhas_tab
+        linhas_tab = novas
+
+
+def simbolos_de(textos):
+    """Os pedaços sem letra nem número dos textos ("-"): a conferência das letras não os vê, e o
+    traço de uma célula sumiria sem aviso."""
+    return Counter(x for t in textos for x in t.translate(COMO_O_DOCLING).split() if not chave_texto(x))
+
+
+def palavras_da_faixa(tab, linhas_tab, linhas_pdf):
+    """(palavras, fecha): as palavras das células das linhas da faixa e, das sem célula nas linhas
+    do PDF dela, só as que cobrem letras ou traços que faltariam ("Staggering Critical*", pág. 115
+    do Core Rulebook; o "-" do Warhammer, pág. 143), como na deriva. fecha diz se nenhuma letra
+    nem traço das células do Docling da faixa se perde."""
+    usadas = [p for p in tab.palavras if p.cel is not None and p.cel.i in linhas_tab]
+    textos = [c.texto for c in tab.celulas if c.i in linhas_tab]
+    falta = letras_de(textos) - letras_de(p.texto for p in usadas)
+    falta_traco = simbolos_de(textos) - simbolos_de(p.texto for p in usadas)
+    for p in tab.palavras:
+        if p.cel is not None or getattr(p, "titulo", False) or p.linha not in linhas_pdf:
+            continue
+        chave = Counter(chave_texto(p.texto))
+        if chave and falta and all(falta[x] >= n for x, n in chave.items()):
+            usadas.append(p)
+            falta -= chave
+        elif not chave and falta_traco[p.texto] > 0:
+            usadas.append(p)
+            falta_traco -= Counter([p.texto])
+    return usadas, not falta and not falta_traco
+
+
+def refazer_faixas(tab, grade):
+    """Linha do PDF partida entre duas linhas da tabela, sem chegar à deriva: só a faixa em volta
+    dela é refeita, pelas linhas do PDF, e o resto da tabela fica como o Docling a deu. A faixa
+    são as linhas da tabela das linhas partidas, fechadas pelas linhas do PDF; as que têm linha
+    da tabela em comum viram uma. Se a 1ª linha do PDF da faixa continua a linha da tabela de
+    cima, esta entra na faixa. Cada linha do PDF abre uma linha da tabela, menos a de
+    continuação, que cola na de cima (eh_continuacao). A coluna de cada palavra é a da célula
+    dela; na falta, a da grade pelo meio dela, nunca a do trecho: na pág. 117 do Core Rulebook,
+    "Fighting* Dex 17," é um trecho só e cruza duas colunas. Fica como está a faixa com célula de
+    várias linhas ou colunas, ou em que alguma letra ou traço das células do Docling se perderia:
+    o alerta da linha partida continua. As faixas são refeitas de baixo para cima, e as linhas de
+    baixo andam a diferença. Devolve os id das células tocadas."""
+    partidas, _ = linhas_partidas(tab)
+    if not partidas:
+        return set()
+    linhas_de, pdf_de = defaultdict(set), defaultdict(set)   # linha do PDF -> linhas da tabela; e o contrário
+    for p in tab.palavras:
+        if p.cel is not None and not p.cel.cabecalho:
+            linhas_de[p.linha].add(p.cel.i)
+            pdf_de[p.cel.i].add(p.linha)
+
+    def coluna(p):
+        return p.cel.j if p.cel is not None else coluna_de((p.l + p.r) / 2, grade)
+
+    def abertura(i):
+        """A 1ª linha do PDF da linha da tabela i, se ela é do corpo."""
+        if i < tab.nh or not pdf_de[i]:
+            return None
+        k = min(pdf_de[i])
+        return [p for p in tab.palavras if p.linha == k and p.cel is not None and not p.cel.cabecalho]
+
+    lista = [fechar_faixa(set(linhas_de[k]), linhas_de, pdf_de) for k in partidas]
+    while True:
+        juntas = []
+        for f in sorted(lista, key=min):
+            if juntas and min(f) <= max(juntas[-1]):
+                juntas[-1] = fechar_faixa(juntas[-1] | f, linhas_de, pdf_de)
+            else:
+                juntas.append(f)
+        crescidas = []
+        for f in juntas:
+            linhas_pdf = set().union(*(pdf_de[i] for i in f))
+            ps, _ = palavras_da_faixa(tab, f, linhas_pdf)
+            primeira = [p for p in ps if p.linha == min(linhas_pdf)]
+            de_cima = abertura(min(f) - 1)
+            if de_cima is not None and eh_continuacao(primeira, de_cima, {coluna(p) for p in ps}, coluna):
+                f = fechar_faixa(f | {min(f) - 1}, linhas_de, pdf_de)
+            crescidas.append(f)
+        if crescidas == lista:
+            break
+        lista = crescidas
+    tocadas = set()
+    for f in sorted(lista, key=min, reverse=True):
+        i0, i1 = min(f), max(f)
+        if i0 < tab.nh or any(c.i <= i1 and i0 < c.i + c.rs and (c.rs > 1 or c.cs > 1 or c.cabecalho)
+                              for c in tab.celulas):
+            continue
+        linhas_pdf = set().union(*(pdf_de[i] for i in f))
+        ps, fecha = palavras_da_faixa(tab, f, linhas_pdf)
+        if not fecha:
+            continue
+        por_linha = defaultdict(list)
+        for p in ps:
+            por_linha[p.linha].append(p)
+        ordem = sorted(por_linha)
+        grupos = agrupar_linhas([por_linha[k] for k in ordem], {coluna(p) for p in ps}, coluna)
+        destino = {}   # palavra -> (linha nova, coluna)
+        for g, grupo in enumerate(grupos):
+            for n in grupo:
+                for p in por_linha[ordem[n]]:
+                    destino[id(p)] = (i0 + g, coluna(p))
+        novas = {}
+        for p in ps:
+            pos = destino[id(p)]
+            if pos not in novas:
+                novas[pos] = SimpleNamespace(i=pos[0], j=pos[1], rs=1, cs=1, texto="", cabecalho=False, orig={},
+                                             caixa=None, tab=False)
+            p.cel = novas[pos]
+        diferenca = len(grupos) - (i1 - i0 + 1)
+        tocadas |= {id(c) for c in tab.celulas if i0 <= c.i <= i1} | {id(c) for c in novas.values()}
+        tab.celulas = [c for c in tab.celulas if not i0 <= c.i <= i1]
+        for c in tab.celulas:
+            if c.i > i1:
+                c.i += diferenca
+        tab.celulas += list(novas.values())
+        tab.nr += diferenca
+        tab.consertos += 1
+    return tocadas
+
+
 def letras_de(textos):
     """As letras e números dos textos, sem ordem: a conferência de que nada sumiu nem sobrou."""
     return Counter(chave_texto(" ".join(textos)))
@@ -567,22 +914,84 @@ def palavra_vizinha(p, palavras):
                default=None)
 
 
-def refazer_celulas(tab):
+def dona_da_palavra(p, palavras, celulas, faltas):
+    """A célula da palavra que o Docling pôs na tabela e a sobreposição deixou de fora: a da
+    palavra logo antes dela no mesmo trecho (o "+11" que fecha "base attack bonus", pág. 115 do
+    Core Rulebook, que o Docling pôs na descrição); senão, a célula do Docling que tem as letras
+    dela no texto e não no texto refeito (faltas: id da célula -> letras que faltam), cuja caixa,
+    com a folga de MARGEM_CAIXA, mais a toca. A vizinha na linha seria de outra coluna: "Dmg (M)"
+    para "Critical", no cabeçalho do meio da tabela da pág. 143, e "Bead of force" para "3,000
+    gp", pág. 498, cuja caixa só encosta na da célula. Senão, a da palavra vizinha. A 1ª regra
+    usa o trecho, e o trecho pode cruzar colunas ("Fighting* Dex 17,", pág. 117)."""
+    antes = [q for q in palavras if q.cel is not None and q is not p and q.linha == p.linha
+             and q.trecho == p.trecho and q.r <= p.l + 1]
+    if antes:
+        return max(antes, key=lambda q: q.r).cel
+    chave = Counter(chave_texto(p.texto))
+    caixa = (p.l, p.t, p.r, p.b)
+
+    def toque(c):
+        l, t, r, b = c.caixa
+        return intersecao(caixa, (l - MARGEM_CAIXA, t - MARGEM_CAIXA, r + MARGEM_CAIXA, b + MARGEM_CAIXA))
+
+    candidatas = [c for c in celulas if getattr(c, "caixa", None) and toque(c) > 0
+                  and all(faltas[id(c)][x] >= n for x, n in chave.items())]
+    if candidatas:
+        return max(candidatas, key=toque)
+    vizinha = palavra_vizinha(p, palavras)
+    return vizinha.cel if vizinha is not None else None
+
+
+def alertar_lado_a_lado(tab):
+    """Alerta da célula com dois trechos (dois valores separados por vão largo) numa linha só do
+    PDF: a coluna dela pode ser duas juntadas, pelo Docling ou, na célula rica, por um trecho largo
+    que fundiu as colunas da régua. Só conta a célula de uma linha: na prosa justificada de várias
+    linhas, o espaço largo não é coluna. Fica de fora o cabeçalho e a mescla."""
+    por_celula = defaultdict(list)
+    for p in tab.palavras:
+        if p.cel is not None:
+            por_celula[id(p.cel)].append(p)
+    lado_a_lado = 0
+    for c in tab.celulas:
+        if c.cabecalho or c.cs > 1:
+            continue
+        por_linha = defaultdict(set)
+        for p in por_celula.get(id(c), []):
+            por_linha[p.linha].add(p.trecho)
+        if len(por_linha) == 1 and any(len(v) > 1 for v in por_linha.values()):
+            lado_a_lado += 1
+    if lado_a_lado:
+        tab.alertas.append(f"{lado_a_lado} célula(s) com dois valores lado a lado: o Docling pode ter "
+                           f"juntado duas colunas")
+
+
+def refazer_celulas(tab, com_faixas=True):
     """Texto novo das células com tabulação e das tocadas pelos consertos; as outras ficam com o
     texto do Docling. No fim, as letras e números das células (mais os do título tirado) têm de
     ser os das células do Docling: se faltar, a palavra que o Docling pôs na tabela e a
-    sobreposição deixou de fora vai para a célula da vizinha; se ainda não fechar, a tabela volta
-    a ser a do Docling, com alerta."""
+    sobreposição deixou de fora vai para a célula dela (dona_da_palavra); se ainda não fechar, a
+    tabela volta a ser a do Docling, com alerta. com_faixas=False (a deriva se aplicava e não
+    fechou as letras) deixa as linhas partidas como estão."""
     grade = faixas(tab)
     if grade is None:
         return
     original = [(c, c.i, c.j, c.rs, c.cs, c.texto) for c in tab.celulas]
-    nr, nh = tab.nr, tab.nh
+    nr, nc, nh = tab.nr, tab.nc, tab.nh
     do_docling = {id(c): c.texto for c in tab.celulas}
     antes = letras_de(c.texto for c in tab.celulas)
     tirar_titulo(tab)
-    tocadas = consertar(tab, grade)
+    tocadas, pela_regua = set(), set()
+    regua = regua_da_tabela(tab)
+    if regua is not None:   # o Docling juntou colunas: os consertos seguem na grade da régua
+        colunas, mapa = regua
+        pela_regua = aplicar_regua(tab, colunas, mapa)
+        tocadas |= pela_regua
+        tocadas |= subir_rotulos(tab, colunas)
+        grade = grade_da_regua(colunas, grade.lim_lin)
+    tocadas |= consertar(tab, grade)
     tocadas |= separar_linhas_juntadas(tab)
+    pela_faixa = refazer_faixas(tab, grade) if com_faixas else set()
+    tocadas |= pela_faixa
     for p in tab.palavras:
         if getattr(p, "titulo", False) and p.tocada_de is not None:
             tocadas.add(id(p.tocada_de))
@@ -590,40 +999,43 @@ def refazer_celulas(tab):
         """Se houve conserto, todas as células saem da mesma atribuição das palavras: cada palavra
         do PDF fica numa célula só, e nada sai duas vezes (a célula que perdeu uma palavra para a
         vizinha também é refeita). A célula cujo texto refeito tem as mesmas letras e números
-        fica com o texto do Docling."""
+        fica com o texto do Docling, menos a que a régua mudou e a da faixa refeita, que não tem
+        texto do Docling (a célula só com "-" ficaria vazia)."""
+        if not (tocadas or tab.titulo or any(c.tab for c in tab.celulas)):
+            return
         por_celula = defaultdict(list)
         for p in tab.palavras:
             if p.cel is not None:
                 por_celula[id(p.cel)].append(p)
-        if not (tocadas or tab.titulo or any(c.tab for c in tab.celulas)):
-            return por_celula
         for c in tab.celulas:
             docling = do_docling.get(id(c), "")
             novo = em_ordem(por_celula.get(id(c), []))
-            c.texto = novo if c.tab or chave_texto(novo) != chave_texto(docling) else docling
-        return por_celula
+            c.texto = (novo if c.tab or id(c) in pela_regua or id(c) in pela_faixa
+                       or chave_texto(novo) != chave_texto(docling) else docling)
 
     def depois():
         return letras_de([c.texto for c in tab.celulas] + [p.texto for p in tab.titulo])
 
-    por_celula = escrever()
+    escrever()
     falta = antes - depois()
     if falta:  # palavra que o Docling tinha na tabela e a sobreposição deixou de fora
+        faltas = {id(c): letras_de([do_docling.get(id(c), "")]) - letras_de([c.texto]) for c in tab.celulas}
         for p in tab.palavras:
             chave = Counter(chave_texto(p.texto))
             if (p.cel is None and not getattr(p, "titulo", False) and chave
                     and all(falta[x] >= n for x, n in chave.items())):
-                vizinha = palavra_vizinha(p, tab.palavras)
-                if vizinha is not None:
-                    p.cel = vizinha.cel
+                dona = dona_da_palavra(p, tab.palavras, tab.celulas, faltas)
+                if dona is not None:
+                    p.cel = dona
+                    faltas[id(dona)] -= chave
                     tocadas.add(id(p.cel))
                     falta -= chave
-        por_celula = escrever()
+        escrever()
     if antes - depois():  # palavra a mais é texto que o Docling perdeu dentro da tabela
         for c, i, j, rs, cs, texto in original:
             c.i, c.j, c.rs, c.cs, c.texto = i, j, rs, cs, texto
         tab.celulas = [x[0] for x in original]
-        tab.nr, tab.nh, tab.titulo, tab.consertos = nr, nh, [], 0
+        tab.nr, tab.nc, tab.nh, tab.titulo, tab.consertos = nr, nc, nh, [], 0
         tab.alertas.append("células não refeitas: as letras do PDF não fecharam com as do Docling")
         return
     if tab.titulo:  # linha do cabeçalho que ficou vazia sai
@@ -637,21 +1049,7 @@ def refazer_celulas(tab):
                     c.rs -= 1
             tab.nr -= 1
             tab.nh -= 1
-    # alertas
-    lado_a_lado = 0
-    for c in tab.celulas:
-        if c.cabecalho or c.cs > 1:
-            continue
-        da = [p for p in por_celula.get(id(c), []) if p.cel is c]
-        por_linha = defaultdict(set)
-        for p in da:
-            por_linha[p.linha].add(p.trecho)
-        # só célula de uma linha: na prosa justificada de várias linhas, o espaço largo não é coluna
-        if len(por_linha) == 1 and any(len(v) > 1 for v in por_linha.values()):
-            lado_a_lado += 1
-    if lado_a_lado:
-        tab.alertas.append(f"{lado_a_lado} célula(s) com dois valores lado a lado: o Docling pode ter "
-                           f"juntado duas colunas")
+    alertar_lado_a_lado(tab)
     partidas, _ = linhas_partidas(tab)
     if partidas:
         tab.alertas.append(f"{len(partidas)} linha(s) do PDF partida(s) entre duas linhas da tabela")
@@ -746,6 +1144,75 @@ def blocos_de_texto(tab):
     return saida
 
 
+# ---------- célula rica (a tabela inteira numa célula só) ----------
+def eh_celula_rica(tab):
+    """Tabela 1×1 cuja célula é um grupo de textos com o texto guardado (texto_rico): o Docling
+    pôs a tabela inteira numa célula só (Tabela 1-2 do Bestiary). Precisa ser decidida antes de
+    eh_bloco, que trataria a tabela de uma coluna como bloco de texto."""
+    return tab.nr == 1 and tab.nc == 1 and len(tab.celulas) == 1 and "texto_rico" in tab.celulas[0].orig
+
+
+def refazer_celula_rica(tab):
+    """A tabela de célula rica pelas letras da caixa: não há grade do Docling, então tudo sai do PDF.
+    - Cabeçalho: as linhas do começo todas em negrito; se não há nenhuma, ou se todas são em
+      negrito, a 1ª linha.
+    - Colunas: a régua do corpo (regua_de); a coluna de cada palavra, pelo meio dela.
+    - Linhas: as do PDF, com a de continuação colada na de cima (agrupar_linhas). O cabeçalho e o
+      corpo são agrupados cada um por si: a linha do corpo sem nada na 1ª coluna não cola numa
+      linha do cabeçalho.
+    - O rótulo de grupo do cabeçalho vira mescla sobre as colunas dele (subir_rotulos): "Challenge
+      Rating", sozinho na 1ª linha, fica nela, sobre as colunas de CR 7 a 11.
+    - A célula de uma linha com dois trechos ganha o alerta de lado a lado: um trecho largo do
+      corpo (linha de seção, nota) pode ter fundido duas colunas da régua.
+    Devolve False, sem mexer na tabela, se a régua não separa colunas (o trecho largo fundiu todas)
+    ou se as letras e números das células novas não são os do texto da célula rica: nem falta,
+    nem sobra."""
+    rico = tab.celulas[0].orig["texto_rico"]
+    por_linha = defaultdict(list)
+    for p in tab.palavras:
+        por_linha[p.linha].append(p)
+    linhas = [sorted(por_linha[k], key=lambda p: p.l) for k in sorted(por_linha)]
+    em_negrito = next((k for k, linha in enumerate(linhas) if not all(p.negrito for p in linha)), len(linhas))
+    no_cabecalho = em_negrito if 0 < em_negrito < len(linhas) else 1
+    colunas = regua_de([p for linha in linhas[no_cabecalho:] for p in linha])
+    if len(colunas) < 2:   # uma coluna só não é tabela: um trecho largo fundiu as colunas
+        return False
+    grade = grade_da_regua(colunas, [])
+
+    def coluna(p):
+        return coluna_de((p.l + p.r) / 2, grade)
+
+    todas = {coluna(p) for p in tab.palavras}
+    grupos = agrupar_linhas(linhas[:no_cabecalho], todas, coluna)
+    grupos += [[no_cabecalho + n for n in g] for g in agrupar_linhas(linhas[no_cabecalho:], todas, coluna)]
+    original = (tab.celulas, tab.nr, tab.nc, tab.nh, [(p, p.cel) for p in tab.palavras])
+    celulas = {}   # (linha da tabela, coluna) -> célula
+    for i, grupo in enumerate(grupos):
+        for k in grupo:
+            for p in linhas[k]:
+                pos = (i, coluna(p))
+                if pos not in celulas:
+                    celulas[pos] = SimpleNamespace(i=i, j=pos[1], rs=1, cs=1, texto="", cabecalho=k < no_cabecalho,
+                                                   orig={}, caixa=None, tab=False)
+                p.cel = celulas[pos]
+    tab.celulas, tab.nr, tab.nc = list(celulas.values()), len(grupos), len(colunas)
+    tab.nh = sum(1 for g in grupos if g[0] < no_cabecalho)
+    subir_rotulos(tab, colunas)
+    das_celulas = defaultdict(list)
+    for p in tab.palavras:
+        das_celulas[id(p.cel)].append(p)
+    for c in tab.celulas:
+        c.texto = em_ordem(das_celulas[id(c)])
+    if letras_de([rico]) != letras_de(c.texto for c in tab.celulas):   # nem falta nem sobra
+        tab.celulas, tab.nr, tab.nc, tab.nh, celula_de = original
+        for p, cel in celula_de:
+            p.cel = cel
+        return False
+    tab.consertos += 1
+    alertar_lado_a_lado(tab)
+    return True
+
+
 # ---------- itens novos (para as etapas seguintes alinharem o .md) ----------
 def item_de_texto(texto, caixa, pagina, altura):
     l, t, r, b = caixa
@@ -829,8 +1296,16 @@ def blocos_de_tabela(linhas):
 
 
 def decidir(tab, tipo):
-    """O que fazer com a tabela: virar texto, refazer as linhas (deriva) ou as células."""
+    """O que fazer com a tabela: refazer a célula rica, virar texto, refazer as linhas (deriva) ou
+    as células."""
     if tab.palavras:
+        if eh_celula_rica(tab):   # a tabela 1×1 seria tratada como bloco de texto por eh_bloco
+            if refazer_celula_rica(tab):
+                tab.acao = "celulas"
+            else:
+                tab.alertas.append("tabela dentro de uma célula não refeita: as letras do PDF não fecharam "
+                                   "com as do Docling")
+            return
         if eh_bloco(tab):
             tab.texto = blocos_de_texto(tab)
             if tab.texto:
@@ -841,13 +1316,15 @@ def decidir(tab, tipo):
             return
         grade = faixas(tab)
         partidas, total = linhas_partidas(tab) if grade else ([], 0)
-        if (grade and len(partidas) >= DERIVA_MIN_LINHAS and len(partidas) >= DERIVA_MIN_FRACAO * total
-                and refazer_por_linhas(tab, grade)):
+        deriva = bool(grade) and len(partidas) >= DERIVA_MIN_LINHAS and len(partidas) >= DERIVA_MIN_FRACAO * total
+        if deriva and refazer_por_linhas(tab, grade):
             tab.acao = "linhas"
             tab.alertas.append("linhas refeitas pelas linhas do PDF: a grade do Docling escorregava")
             return
         antes = [(c.i, c.j, c.texto) for c in tab.celulas]
-        refazer_celulas(tab)
+        # a deriva que não fechou as letras não passa para as faixas: com tantas linhas partidas,
+        # elas refariam a tabela quase inteira, e o alerta da linha partida fica
+        refazer_celulas(tab, com_faixas=not deriva)
         if [(c.i, c.j, c.texto) for c in tab.celulas] != antes:
             tab.acao = "celulas"
     elif tipo != NATIVA and (any(c.cs > 1 or c.rs > 1 for c in tab.celulas) or tab.nh > 1):
@@ -859,7 +1336,7 @@ def tabelas_do_trecho(linhas, tipo, itens, pdf, cache, rel):
     """As tabelas do trecho, já decididas: (k do item, início, fim, tabela), na ordem do .md. Cada
     tabela do JSON fica com o bloco do .md igual à exportação do Docling dela, procurado a partir
     do último achado: não depende do alinhamento, que escorrega depois de uma tabela com célula
-    rica (tabela dentro de tabela), que esta etapa não refaz."""
+    rica (tabela dentro de tabela). A célula rica é achada pelo texto dos filhos (texto_rico)."""
     blocos = blocos_de_tabela(linhas)
     usados, cursor, tabelas = set(), 0, []
     for k, item in enumerate(itens):
@@ -908,6 +1385,15 @@ def grupos_de_tabelas(todas, linhas_de):
     return grupos
 
 
+def contar_refeita(t, rel):
+    """A tabela com as células ou as linhas refeitas entra no 📊, também o pedaço juntado a outra
+    (a faixa da pág. 323 do Bestiary é do 2º pedaço do índice de habilidades)."""
+    if t.acao in ("celulas", "linhas"):
+        rel[t.acao] += 1
+        rel["consertos"] += t.consertos
+        rel["paginas"].add(t.pagina)
+
+
 def bloco_da_tabela(t0, linhas_originais, rel, juntou, seguinte=""):
     """Linhas do .md e itens novos da tabela (ou do bloco que virou texto). O alerta não entra de
     novo se a linha seguinte à tabela já é ele (a etapa rodou sobre um .md já ajustado)."""
@@ -925,10 +1411,7 @@ def bloco_da_tabela(t0, linhas_originais, rel, juntou, seguinte=""):
     nova = exportar(t0).split("\n")
     if nova != linhas_originais or juntou:
         rel["exportadas"] += 1
-    if t0.acao in ("celulas", "linhas"):
-        rel[t0.acao] += 1
-        rel["consertos"] += t0.consertos
-        rel["paginas"].add(t0.pagina)
+    contar_refeita(t0, rel)
     bloco += nova
     if t0.alertas and not seguinte.startswith(ALERTA):
         bloco += ["", f"<!-- ⚠️ tabela para revisar (pág. {t0.pagina}): {'; '.join(t0.alertas)} -->"]
@@ -1045,6 +1528,7 @@ def ajustar_tabelas(ctx, unidades, partes):
                 extras[(tipo0, tuple(pags0))].append(t.pagina)
             rel["juntadas"] += 1
             rel["paginas"].add(t.pagina)
+            contar_refeita(t, rel)
         seguinte = next((x for x in linhas_de[n0][fim0:] if x.strip()), "")
         bloco, itens_bloco = bloco_da_tabela(t0, linhas_de[n0][ini0:fim0], rel, len(grupo) > 1, seguinte)
         trocas[n0][ini0] = (fim0, bloco)

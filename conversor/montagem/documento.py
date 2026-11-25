@@ -13,6 +13,8 @@ from ..progresso import arquivos_unidade
 
 ROTULOS_DE_PROSA = {"text", "paragraph", "list_item"}
 ROTULOS_DE_TITULO = {"section_header", "title"}
+ROTULOS_DE_TEXTO_COMUM = {"text", "paragraph"}   # filhos da célula rica que o docling-core exporta como parágrafo
+GRUPOS_DE_OUTRO_JEITO = {"list", "ordered_list", "inline"}   # grupos que o docling-core não exporta como parágrafos
 PROSA_MIN_CARACTERES = 40         # um bloco é prosa se tem uma linha com tantos caracteres...
 PROSA_MIN_PALAVRAS = 6            # ...e tantas palavras (o maior rótulo do Core Rulebook tem 29)
 FOLGA_VERTICAL = 3                # pt de sobreposição tolerados com o item acima ou abaixo do bloco
@@ -211,11 +213,49 @@ def um_comeca_o_outro(a, b):
     return len(curta) >= 5 and longa.startswith(curta) and len(curta) / len(longa) >= PREFIXO_MIN
 
 
+def texto_da_celula_rica(doc, celula):
+    """O texto da célula rica (a tabela inteira numa célula só, como a Tabela 1-2 do Bestiary)
+    como o docling-core o põe na célula: os filhos do grupo dela, cada um como parágrafo, com o
+    escape do Markdown (depois, a exportação troca a quebra de linha por espaço, e os filhos saem
+    separados por dois espaços). É com ele que a etapa das tabelas acha o bloco da tabela no .md.
+    doc é o JSON do trecho; celula, a célula com "ref". None se o grupo ou algum filho não é texto
+    comum (lista, título, tabela dentro, texto com filhos, formatação ou link): o docling-core o
+    exportaria de outro jeito, e a tabela fica como está."""
+    partes = str((celula.get("ref") or {}).get("$ref", "")).split("/")
+    try:
+        grupo = doc["groups"][int(partes[2])] if partes[1] == "groups" else None
+    except (IndexError, KeyError, TypeError, ValueError):
+        return None
+    if not grupo or grupo.get("label") in GRUPOS_DE_OUTRO_JEITO:
+        return None
+    textos = []
+    for filho in grupo.get("children") or []:
+        partes = str(filho.get("$ref", "")).split("/")
+        try:
+            item = doc["texts"][int(partes[2])] if partes[1] == "texts" else None
+        except (IndexError, KeyError, TypeError, ValueError):
+            return None
+        if (not item or item.get("label") not in ROTULOS_DE_TEXTO_COMUM or item.get("children")
+                or item.get("formatting") or item.get("hyperlink") or item.get("content_layer", "body") != "body"):
+            return None
+        if item.get("text"):
+            # a quebra de linha simples vira quebra forçada ("  \n"), como no parágrafo do docling-core
+            texto = "\n\n".join(p.replace("\n", "  \n") for p in item["text"].split("\n\n"))
+            textos.append(escapar_md(texto))
+    # sem texto, a conferência das letras passaria com qualquer coisa: a tabela fica como está
+    return "\n\n".join(textos) or None
+
+
 def itens_do_trecho(arq_json, pags, com_figuras=False):
     """Itens do corpo do DoclingDocument na ordem de leitura, com a página no PDF inteiro.
     Texto de dentro de figura não vai para o Markdown e fica de fora; com_figuras inclui a
-    prosa e os títulos dele, na posição em que entram no .md (seção TEXTO DE DENTRO DAS FIGURAS)."""
+    prosa e os títulos dele, na posição em que entram no .md (seção TEXTO DE DENTRO DAS FIGURAS).
+    A célula rica das tabelas ganha o texto dos filhos em "texto_rico" (texto_da_celula_rica)."""
     doc = json.loads(arq_json.read_text(encoding="utf-8"))
+    for tabela in doc.get("tables") or []:
+        for c in (tabela.get("data") or {}).get("table_cells") or []:
+            if "ref" in c and (rico := texto_da_celula_rica(doc, c)) is not None:
+                c["texto_rico"] = rico
     itens, figuras = [], []
 
     def pagina_de(rel):

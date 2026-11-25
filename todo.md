@@ -2,7 +2,7 @@
 
 Diagnóstico registrado em 23/10/2026. Os itens abaixo estão pendentes, e as soluções são sugestões, não mudanças já implementadas nem garantias de recuperação automática.
 
-Item finalizado sai da lista, e os que ficam não são renumerados (ver "Ao editar o script", no `CLAUDE.md`). Por isso a numeração tem lacunas: o item 3, texto descartado dentro de figuras, foi resolvido em 28/10/2026, e o que sobrou dele virou o item 9; o item 7, caracteres invisíveis e resíduos de extração, foi resolvido em 31/10/2026, e o que sobrou dele virou o item 10.
+Item finalizado sai da lista, e os que ficam não são renumerados (ver "Ao editar o script", no `CLAUDE.md`). Por isso a numeração tem lacunas: o item 3, texto descartado dentro de figuras, foi resolvido em 28/10/2026, e o que sobrou dele virou o item 9; o item 7, caracteres invisíveis e resíduos de extração, foi resolvido em 31/10/2026, e o que sobrou dele virou o item 10; o item 6, tabelas, foi resolvido em 31/10/2026, e o que sobrou dele virou o item 11, resolvido em 24/11/2026, cuja sobra virou o item 12.
 
 Objetivo: melhorar o conversor para gerar uma base confiável para um vault dos livros de Pathfinder 1e do Will, evitando repetir trabalho manual em cada livro. A coleção tem 765 PDFs, incluindo fichas, mapas e materiais de terceiros; nem todos precisam do mesmo tratamento.
 
@@ -18,7 +18,7 @@ Objetivo: melhorar o conversor para gerar uma base confiável para um vault dos 
 - As linhas do Markdown são referências da versão examinada e podem mudar após uma remontagem. Localizar também pelo texto citado.
 - Houve varredura textual do Markdown, CSV e JSONs e conferência visual de páginas selecionadas. Não houve revisão visual completa das 578 páginas nem auditoria dos demais livros.
 
-Ordem sugerida: figuras necessárias e o título perdido em figura (4 e 9), o que sobrou das tabelas (11), rastreabilidade e alertas (8, em paralelo como suporte), depois limpeza recorrente (1, 2, 5 e 10).
+Ordem sugerida: figuras necessárias e o título perdido em figura (4 e 9), o que sobrou das tabelas (12), rastreabilidade e alertas (8, em paralelo como suporte), depois limpeza recorrente (1, 2, 5 e 10).
 
 ## 1. Espaços indevidos dentro de palavras e letras capitulares
 
@@ -276,39 +276,55 @@ A etapa dos caracteres e traços (`conversor/montagem/caracteres.py`, descrita n
 - No Core, `subcategory` na pág. 114 e `Dexterity- and` na pág. 151; os outros 28 sem prova do Core e os 40 do Bestiary continuam certos.
 - `testes/teste_caracteres.py` continua verde, e a regressão só muda onde era esperado.
 
-## 11. Tabelas que ficaram só com alerta
+## 12. Tabelas: linha juntada que não se separa e casos que saem sem alerta
 
-- [ ] Refazer a grade das colunas quando o Docling junta duas, e as linhas partidas que não chegam à deriva.
+- [ ] Separar a linha da tabela que junta duas linhas do PDF quando uma delas fica sem célula, e fazer os casos calados da etapa das tabelas virarem conserto ou alerta.
 
 ### O que rolou
 
-A etapa das tabelas (`conversor/montagem/tabelas.py`, descrita no `CLAUDE.md` em "Tabelas") resolveu o item 6 nas páginas com texto digital. Ela exporta a mescla e o cabeçalho de várias linhas como no livro, refaz pelo texto do PDF as células com tabulação e as que vazaram para a vizinha, refaz as linhas dos índices, converte em texto os blocos de estatística, magia e item marcados como tabela, tira o título de dentro do cabeçalho e junta a tabela partida por figura. O que sobrou é o que ela só marca com o alerta `<!-- ⚠️ tabela para revisar ... -->`.
+A etapa das tabelas (`conversor/montagem/tabelas.py`, descrita no `CLAUDE.md` em "Tabelas") resolveu o item 11: separa pelos vãos do PDF as colunas que o Docling juntou, refaz só a faixa em volta da linha partida e refaz a tabela que o Docling pôs inteira numa célula (a Tabela 1-2 do Bestiary). Nos dois livros, ficaram só os alertas da deriva (págs. 571 e 574 do Core, 4 e 5 do Bestiary) e o do bloco da pág. 126 do Bestiary. O que sobrou são defeitos que saem sem alerta e guardas que nunca dispararam nos dois livros.
 
 ### Por que rolou — evidências
 
-- O Docling junta duas colunas numa só, e a célula fica com dois valores lado a lado: `Spells 1st 2nd` e `— —` na pág. 63 do Core (Paladin), `2 1` (Skills e Feats) na pág. 53, e a pág. 130. Refazer só o texto das células não resolve, porque a grade dele tem uma coluna a menos.
-- Linha do PDF partida entre duas linhas da tabela, em poucos casos por tabela, sem chegar à deriva: págs. 115, 143, 159, 480 e 498-500 do Core e 323 do Bestiary.
-- A tabela com célula rica (tabela dentro de tabela, pág. 292 do Bestiary) não é refeita: a exportação dela não bate com a da etapa.
-- Página escaneada não tem prova no PDF: ali valem só a exportação e o alerta. Nos dois livros, nenhuma tabela caiu em página escaneada.
-- Não há controle de outro desenho de livro: as regras foram medidas no Core Rulebook, no Bestiary 1 e no PDF sintético.
+- Linha da tabela que junta duas linhas do PDF e continua junta, sem alerta (remontagem de 24/11/2026). O `separar_linhas_juntadas` só separa linhas completas do PDF, com palavra com célula em todas as colunas da linha da tabela, e quando a regra da margem deixa:
+  - `| 48 49 | Stone of alarm Bead of force | 2,700 gp 3,000 gp |`, pág. 498 do Core: o "3,000 gp" do Bead of force (linha 49 do PDF) fica sem célula, e por isso a linha não é separada;
+  - `| Light Melee Weapons Axe, throwing | 8 gp | ...`, pág. 143 do Core: o Docling pôs o rótulo de seção (linha 31 do PDF) e a primeira arma (linha 32) numa célula só. A linha 31 só tem palavra na 1ª coluna, e por isso nunca é completa. Já saía assim antes do item 11;
+  - `| spell resistance spell-like abilities | 304 304 |`, pág. 323 do Bestiary: são duas entradas do índice, e a regra da margem (`MARGEM_QUEBRA`) segura a separação.
+- Nota de rodapé colada: `| Pouch, belt (empty) | 1 gp | 1/2 lb.1 |`, pág. 159 do Core. A célula nova da faixa sai das palavras do PDF, e o pypdfium2 lê o "1" sobrescrito colado em "lb.". O Docling tinha "lb. 1", e as outras células da mesma tabela, que guardam o texto dele, saem "2 lbs. 1".
+- Palavra sem letras que muda de célula: no `escrever` de `refazer_celulas`, a célula cujo texto refeito tem a mesma `chave_texto` do texto do Docling fica com o texto do Docling. Quando um "—" muda de célula no `separar_linhas_juntadas` ou no "vazou" do `consertar`, ele sobra na célula de origem e falta na nova, e a conferência das letras (`letras_de`) não vê. A faixa confere os traços (`simbolos_de`); a régua força o texto das palavras nas células dela (`pela_regua`), mas não confere os traços, e um "—" sem célula sumiria calado. Um espião fora do repositório, sobre os dois livros, não achou nenhuma célula assim em 24/11/2026; o defeito é anterior ao item 11.
+- Célula rica sem palavras do PDF (página escaneada, tabela sem caixa ou com mais de um `prov`): `decidir` só olha a célula rica quando a tabela tem palavras, então ela sai como o docling-core a exporta, sem alerta e fora da linha "ficaram como estavam" do 📊. E a célula rica cuja régua tem uma coluna só recebe o alerta "as letras do PDF não fecharam", quando quem falhou foi a estrutura. Nos dois livros, nenhum caso.
+- A faixa que não fecha (letra ou traço que se perderia, célula de várias linhas ou colunas) e a deriva que não fecha as letras ficam com o alerta da linha partida. Nos dois livros, nenhuma: só os testes sintéticos passam por esse caminho.
+- Régua e faixa na mesma tabela: nenhum teste passa pelas duas juntas, e nos dois livros nenhuma tabela tem as duas. Falta um sintético, como o `duas_colunas` com uma linha partida.
+- `dona_da_palavra` numa tabela da régua: o mapa das faltas (letras do texto do Docling que não estão no refeito) também mostra as letras que a régua levou de propósito para a célula nova. Por isso a regra 2 pode pôr a palavra que falta de volta na célula de origem, que é a coluna errada.
+- A regra 1 da `dona_da_palavra` usa o trecho, que pode cruzar colunas ("Fighting* Dex 17,", pág. 117 do Core): a palavra que falta pode ir para a célula da coluna vizinha.
+- Continuação sem palavra na 1ª coluna: a regra também cola na linha de cima uma linha completa cuja 1ª coluna está vazia (agrupamento, rótulo de várias linhas). As letras fecham, e não sai alerta. Uma regra mais estrita, que abrisse linha quando a linha sem a 1ª coluna tem palavra em todas as outras, precisa ser medida antes: numa tabela de 2 colunas, como os índices do Bestiary, toda continuação ocupa a única outra coluna. Nos dois livros, as continuações por essa regra ocupam só uma das outras colunas: "(water)", pág. 480 do Core, numa tabela de 5, e "base attack bonus +6", pág. 117, numa de 3.
+- A faixa não tem limite de tamanho: `fechar_faixa` preenche do mínimo ao máximo, e uma linha partida com palavras em linhas distantes da tabela refaria quase a tabela toda. A guarda seria manter o alerta quando a faixa passa de N linhas ou de X% do corpo.
+- `subir_rotulos` não confere de onde vieram as palavras: dois títulos de coluna vizinhos, a menos de `VAO_TRECHO`, formam um trecho só e viram rótulo. A guarda seria exigir que todas as palavras viessem da mesma célula do Docling antes de `aplicar_regua`, fora a célula rica.
+- Continuação que o Docling pôs como linha própria, sem linha partida: "Armor Proficiency, Medium, caster level 7th", de "Arcane Armor Mastery*" (pág. 115 do Core), sai numa linha da tabela só dela. A faixa não pega, porque só trata a linha partida.
+- Página escaneada continua sem prova no PDF: ali valem só a exportação e o alerta. Nenhuma tabela dos dois livros cai em página escaneada.
+- As regras novas (`QUASE_TODAS`, `RECUO_MIN` e a regra da linha de continuação) foram medidas só no Core Rulebook, no Bestiary 1 e no PDF sintético.
 
 ### Sugestões de como resolver
 
-- Grade das colunas: achar as colunas pelos vãos verticais entre os trechos do PDF no corpo da tabela e conferir com as do Docling. Dividir a coluna dele só quando o vão aparece em quase todas as linhas.
-- Linha partida: refazer pelas linhas do PDF só a faixa da tabela em volta da linha partida, com a mesma conferência das letras.
-- Testar as regras num livro de outra editora antes de afrouxar algum limite.
+- Linha juntada: deixar o `separar_linhas_juntadas` contar também a palavra sem célula que encosta na caixa da célula, como o `dona_da_palavra` já faz no passo da falta, ou tratar a célula com duas linhas do PDF e duas entradas como uma faixa a refazer.
+- Rótulo de seção colado (pág. 143): a linha do PDF só com a 1ª coluna, entre linhas completas, abre linha própria.
+- Nota de rodapé: separar o sobrescrito pela altura e pela base da letra ao montar as palavras (`palavras_da_caixa`).
+- Palavra sem letras: no `escrever`, comparar também os pedaços sem letra (`simbolos_de`), como a faixa já faz, inclusive nas células da régua (`pela_regua`).
+- Célula rica sem palavras: alerta próprio, como o da página escaneada com mescla; e uma mensagem própria para a régua de uma coluna só.
 
 ### Sugestões do que não fazer
 
-- Não refazer a tabela inteira pelas linhas do PDF quando só uma linha está partida: a célula de várias linhas viraria várias linhas.
-- Não aceitar texto refeito sem a conferência das letras: sem ela, a palavra que a sobreposição deixa de fora some calada.
-- Não redistribuir números pelas regras do Pathfinder.
+- Não separar nem juntar linhas pelas regras do Pathfinder (preço, d%): a prova é o PDF.
+- Não afrouxar `MARGEM_QUEBRA` só pela pág. 323 do Bestiary: ela segura as entradas quebradas por falta de espaço ("Greater Two-Weapon* / Fighting", pág. 117 do Core).
+- Não aceitar texto refeito sem a conferência das letras.
 
 ### Sugestões de como testar se resolveu
 
-- Pág. 63 do Core: quatro colunas de "Spells per Day" (1st a 4th) e o `—` de cada uma na sua coluna, comparado com o recorte da página.
-- Págs. 115 e 143: as linhas que hoje recebem alerta saem inteiras, e o alerta some.
+- Pág. 498 do Core: "48 | Stone of alarm | 2,700 gp" e "49 | Bead of force | 3,000 gp" em duas linhas. Pág. 143: "Light Melee Weapons" na linha dele e "Axe, throwing" na seguinte. Pág. 159: "1/2 lb. 1". Pág. 323 do Bestiary: "spell resistance | 304" e "spell-like abilities | 304".
+- Controles: "Greater Two-Weapon* Fighting" (pág. 117) continua uma linha só, e as outras tabelas dos dois livros continuam iguais (a regressão e uma comparação antes e depois do Bestiary).
+- Um sintético do "—" que muda de célula no `separar_linhas_juntadas`.
 - `testes/teste_tabelas.py` continua verde, e a regressão só muda onde era esperado.
+- Testar num livro de outra editora antes de afrouxar algum limite.
 
 ## Orientações para executar os trabalhos depois
 

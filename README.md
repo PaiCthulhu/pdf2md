@@ -77,12 +77,16 @@ Detalhes no topo do `pdf2md.py`. Em resumo:
   mesclada repetido em cada coluna, cabeçalho de duas linhas achatado com
   ` - ` (`Spells per Day - 1st`), palavras com tabulação numa célula só
   (`Ability⇥Bonus`, `1 +1`, `Day -`), índice com duas entradas numa célula,
-  bloco de estatística marcado como tabela, título dentro do cabeçalho e
-  tabela partida por uma figura → a mescla sai uma vez só, o cabeçalho sai em
-  duas linhas como no livro, as células erradas são refeitas pelo texto do
-  PDF, o bloco vira texto, o título sai antes da tabela e os pedaços se
-  juntam. Tabela ambígua ganha um comentário `<!-- ⚠️ tabela para revisar
-  ... -->` logo depois dela. Também só na montagem.
+  duas colunas juntadas numa só (`1st 2nd`), linha do PDF partida entre duas
+  linhas da tabela, tabela inteira numa célula só, bloco de estatística
+  marcado como tabela, título dentro do cabeçalho e tabela partida por uma
+  figura → a mescla sai uma vez só, o cabeçalho sai em duas linhas como no
+  livro, as células erradas são refeitas pelo texto do PDF, as colunas
+  juntadas se separam pelos vãos do PDF, a linha partida volta inteira, a
+  tabela de uma célula só é refeita, o bloco vira texto, o título sai antes
+  da tabela e os pedaços se juntam. Tabela ambígua ganha um comentário
+  `<!-- ⚠️ tabela para revisar ... -->` logo depois dela. Também só na
+  montagem.
 - sumário do livro sem links → cada entrada da página de sumário vira link
   para o título. Variável `PDF2MD_LINKS_SUMARIO`, no `.env`: 0 = sem links
   (padrão do script), 1 = Obsidian, 2 = GitHub/VS Code.

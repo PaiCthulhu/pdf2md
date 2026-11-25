@@ -17,8 +17,9 @@ Recursos
     lugar deles no Markdown (conversor/montagem/figuras.py).
   - Tabelas como no livro: célula mesclada uma vez só, cabeçalho de várias linhas em
     várias linhas, células refeitas pelo texto do PDF quando o Docling as encheu errado,
-    bloco de estatística marcado como tabela convertido em texto e alerta ⚠️ na tabela
-    que precisa de revisão (conversor/montagem/tabelas.py).
+    juntou duas colunas, partiu uma linha ou pôs a tabela inteira numa célula só, bloco de
+    estatística marcado como tabela convertido em texto e alerta ⚠️ na tabela que precisa
+    de revisão (conversor/montagem/tabelas.py).
   - Sem os caracteres invisíveis da extração (soft hyphen, U+0008) e com os traços do
     PDF: travessão, e o hífen que o Docling engolia na quebra de linha
     (conversor/montagem/caracteres.py).
@@ -77,6 +78,15 @@ Ajustes em relação ao converter_gpu3.py original (23/10/2026, testados com doc
     do índice e o bloco, que vira texto; o título preso no cabeçalho sai antes da tabela; os
     pedaços se juntam; e a tabela ambígua ganha um comentário ⚠️ logo depois dela. Também
     só na montagem.
+    Em 24/11/2026, foram corrigidas as tabelas que ficavam só com o alerta: o Docling
+    juntava duas colunas numa só ("1st 2nd" na tabela do Paladin), partia uma linha do PDF
+    entre duas linhas da tabela e pôs uma tabela inteira numa célula só (Tabela 1-2 do
+    Bestiary). Nas páginas nativas, as colunas saem dos vãos verticais entre os trechos do
+    PDF, e o rótulo de grupo do cabeçalho ("Spells per Day") fica mesclado sobre as colunas
+    dele; só a faixa em volta da linha partida é refeita pelas linhas do PDF, com a linha de
+    continuação colada na de cima; e a tabela de uma célula só sai inteira das letras do
+    PDF. Vale a mesma prova: nenhuma letra ou número do Docling some, senão fica a tabela
+    dele, com o alerta.
 """
 
 
