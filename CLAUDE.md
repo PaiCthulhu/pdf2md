@@ -28,6 +28,7 @@ Nos arquivos versionados, use caminho relativo à raiz do repositório ou um mar
 | `pdf2md.cmd` | lê o `.env` e roda o `pdf2md.py` com o Python do `.venv\` |
 | `.env.exemplo` | modelo do `.env`: pastas de entrada e saída, modelos, figuras e links |
 | `pyproject.toml`, `uv.lock` | as dependências. O `uv sync` cria o `.venv\` |
+| `LICENSE` | PolyForm Noncommercial 1.0.0: uso, fork e mudança livres para fins não comerciais, com crédito. A linha `Required Notice` do topo é o crédito: não tire |
 | `README.md` | manual de uso, que o GitHub mostra na página do repositório |
 | `todo.md` | diagnóstico dos defeitos da conversão e o que falta fazer. Item finalizado sai da lista (ver "Ao editar o script") |
 | `docs\arquitetura.md` | por que a estrutura é esta: a entrada sem `python -m`, a entrada sem import no topo, o `documento.py` e como a separação em módulos foi conferida. Leia antes de reorganizar o código |
@@ -88,10 +89,9 @@ e os nomes delas ainda aparecem em alguns comentários do código:
 3. Se quiser, crie um `CLAUDE.local.md` com o que só vale na sua máquina: onde ficam a entrada,
    a saída, as fixtures e os modelos, qual é a placa de vídeo e os comandos prontos com esses
    caminhos (Bash tool, regressão).
-4. As `<fixtures>` não estão no git. Para a regressão, peça a pasta ao Will por um canal
-   privado. Outra saída é gerá-la de novo com `testes\gerar_fixtures_core.py`, a partir de uma
-   conversão do Core Rulebook inteiro (horas), seguida de `teste_regressao.py ... conversao
-   --atualizar`.
+4. As `<fixtures>` não estão no git nem são distribuídas, porque são conteúdo do livro. Para a
+   regressão, gere as suas com `testes\gerar_fixtures_core.py`, a partir de uma conversão do seu
+   Core Rulebook inteiro (horas), seguida de `teste_regressao.py ... conversao --atualizar`.
 
 ## Como rodar
 

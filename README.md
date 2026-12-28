@@ -1,5 +1,12 @@
 # Pdf2Md: conversor PDF → Markdown (Docling + GPU)
 
+Converte PDFs com texto digital, escaneados ou mistos em Markdown, com o
+[Docling](https://github.com/docling-project/docling) na GPU. Feito para livros grandes,
+ilustrados e em duas colunas, como os de RPG. Roda no Windows, com placa NVIDIA.
+
+Criado por João Pagotto e William J. Venancio. Livre para uso não comercial: veja
+[Licença](#licença).
+
 ## Instalação
 
 1. Instale o [uv](https://docs.astral.sh/uv/) e o driver da NVIDIA atualizado.
@@ -39,6 +46,7 @@ Se interromper (Ctrl+C), rodar o mesmo comando continua de onde parou.
 | `todo.md` | defeitos conhecidos da conversão e o que falta fazer |
 | `docs\arquitetura.md` | por que o código tem a estrutura que tem |
 | `CLAUDE.md` | contexto para abrir uma sessão do Claude Code nesta pasta |
+| `LICENSE` | a licença (PolyForm Noncommercial 1.0.0) |
 
 Ficam fora do git: `.venv\`, `.env`, `CLAUDE.local.md`, `entrada\` e `saida\`, e as fixtures
 do teste de regressão (`testes\teste_regressao.py`). As fixtures são páginas do Core
@@ -127,3 +135,15 @@ Detalhes no topo do `pdf2md.py`. Em resumo:
   incomodar.
 - No Windows, o torch avisa "NOTE: Redirects are currently not supported in Windows
   or MacOs" quando o Docling carrega. É inofensivo: o conversor não usa esse recurso.
+
+## Licença
+
+[PolyForm Noncommercial 1.0.0](LICENSE). Em resumo (o que vale é o texto da licença):
+
+- **Pode** usar, modificar, fazer fork e redistribuir, para qualquer fim não comercial.
+- **Precisa dar o crédito**: quem redistribuir, com ou sem mudanças, leva junto a licença (ou o
+  link dela) e a linha `Required Notice` do topo do `LICENSE`, com os nomes dos autores.
+- **Não pode** usar para fim comercial. Para isso, fale com os autores.
+
+A licença cobre só este código. O Docling, os modelos e as outras dependências têm as licenças
+deles, e os PDFs que você converte continuam sendo de quem tem os direitos.

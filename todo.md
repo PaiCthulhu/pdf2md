@@ -4,7 +4,7 @@ Diagnóstico registrado em 23/10/2026. Os itens abaixo estão pendentes, e as so
 
 Item finalizado sai da lista, e os que ficam não são renumerados (ver "Ao editar o script", no `CLAUDE.md`). Por isso a numeração tem lacunas: o item 3, texto descartado dentro de figuras, foi resolvido em 28/10/2026, e o que sobrou dele virou o item 9; o item 7, caracteres invisíveis e resíduos de extração, foi resolvido em 31/10/2026, e o que sobrou dele virou o item 10; o item 6, tabelas, foi resolvido em 31/10/2026, e o que sobrou dele virou o item 11, resolvido em 24/11/2026, cuja sobra virou o item 12.
 
-Objetivo: melhorar o conversor para gerar uma base confiável para um vault dos livros de Pathfinder 1e do Will, evitando repetir trabalho manual em cada livro. A coleção tem 765 PDFs, incluindo fichas, mapas e materiais de terceiros; nem todos precisam do mesmo tratamento.
+Objetivo: melhorar o conversor para gerar uma base confiável para um vault dos livros de Pathfinder 1e do Will, evitando repetir trabalho manual em cada livro. Os PDFs variam (livros, fichas, mapas), e nem todos precisam do mesmo tratamento.
 
 ## Base de evidências e convenções
 
